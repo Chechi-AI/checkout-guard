@@ -191,8 +191,10 @@ class OpenAILLM:
 
 
 def make_llm(spec: str) -> LLM:
-    """``anthropic:claude-sonnet-5-5``, ``openai:gpt-4.1-mini``, or ``course`` / ``course:<model>`` (the course
-    gateway, see ``COURSE_GATEWAY``)."""
+    """``anthropic:claude-sonnet-5-5``, ``openai:gpt-4.1-mini``, or the course gateway (``COURSE_GATEWAY``) as
+    ``course``, ``course:<model>`` or a bare Portkey model id such as ``@30875-fall26-openai/gpt-5-nano``."""
+    if spec.startswith("@"):  # Portkey model ids start with "@workspace/"
+        spec = f"course:{spec}"
     provider, _, model = spec.partition(":")
     if provider == "course":
         return OpenAILLM(model or COURSE_GATEWAY["model"],

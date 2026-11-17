@@ -224,3 +224,28 @@ def test_cli_refuses_a_live_payment_key(tmp_path):
              env={"STRIPE_SECRET_KEY": "sk_live_abc"})
     assert r.returncode != 0 and "test-mode" in (r.stderr + r.stdout)
     assert not list(tmp_path.glob("*.json"))
+
+
+def test_bare_portkey_model_id_means_the_course_gateway(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "pk-test-0000000000")
+    monkeypatch.delenv("CG_COURSE_BASE_URL", raising=False)
+    llm = make_llm("@30875-fall26-openai/gpt-5-nano")
+    assert isinstance(llm, OpenAILLM) and llm.model == "@30875-fall26-openai/gpt-5-nano"
+    assert "portkey" in str(llm._client.base_url)
+
+
+def test_server_start_up_accepts_a_bare_portkey_model_id(monkeypatch, tmp_path):
+    import checkout_guard.settings as settings
+
+    monkeypatch.setattr(settings, "FILE", tmp_path / "none.json")
+    monkeypatch.setattr(settings, "_current", settings.LLMSettings())  # restored after the test
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CG_REASONING_EFFORT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CG_AGENT", "@30875-fall26-openai/gpt-5-nano")
+    monkeypatch.setenv("OPENAI_API_KEY", "pk-test-0000000000")
+    monkeypatch.delenv("CG_COURSE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    s = settings.load()
+    assert s.provider == "openai" and s.model == "@30875-fall26-openai/gpt-5-nano"
+    assert s.base_url == COURSE_GATEWAY["base_url"] and os.environ["OPENAI_BASE_URL"] == COURSE_GATEWAY["base_url"]
+    assert s.spec() == "openai:@30875-fall26-openai/gpt-5-nano"

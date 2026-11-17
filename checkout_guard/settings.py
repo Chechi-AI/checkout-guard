@@ -107,6 +107,15 @@ def load() -> LLMSettings:
             except (OSError, json.JSONDecodeError, TypeError):
                 pass
         spec = os.environ.get("CG_AGENT", "")
+        if spec.startswith("@") or spec.startswith("course"):  # course gateway: bare Portkey id or course[:model]
+            model = spec.partition(":")[2] if spec.startswith("course") else spec
+            _current = LLMSettings("openai", os.environ.get("OPENAI_API_KEY", ""),
+                                   os.environ.get("CG_COURSE_BASE_URL") or COURSE_GATEWAY["base_url"],
+                                   model or COURSE_GATEWAY["model"],
+                                   os.environ.get("CG_REASONING_EFFORT") or COURSE_GATEWAY["reasoning_effort"],
+                                   False, "env")
+            _apply_env(_current)  # so the UI's openai:<model> agent reaches the gateway
+            return _current
         provider, _, model = spec.partition(":")
         key = os.environ.get("OPENAI_API_KEY" if provider == "openai" else "ANTHROPIC_API_KEY", "")
         if provider in ("openai", "anthropic") and model:

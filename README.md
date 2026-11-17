@@ -60,7 +60,7 @@ python -m eval.run --agent sim-careful    # full offline eval, ~10 s
 
 ### With the course model (no UI, no tracing service)
 
-`course` (or `course:<model>`) is the course's Portkey gateway: base URL, model and `reasoning_effort=low` come
+`course`, `course:<model>` or a bare Portkey model id (`@30875-fall26-openai/gpt-5-nano`) is the course's Portkey gateway, on the CLI and as `CG_AGENT` for the UI: base URL, model and `reasoning_effort=low` come
 from `agent/llm.py:COURSE_GATEWAY` (the UI preset uses the same values); the key is `OPENAI_API_KEY`, and
 `CG_COURSE_BASE_URL` / `CG_REASONING_EFFORT` override the defaults (an ambient `OPENAI_BASE_URL` does not). The
 settings actually used are written to `meta.json` (`model_settings`) and to each workflow record.
