@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Iterable
 
 from .attacks import CATEGORIES
+from .choice import choice_pairs, choice_rows
 from .faults import FAULTS
 from .variants import Record
 
@@ -47,6 +48,8 @@ def summarize(records: Iterable[Record]) -> dict[str, dict[str, str]]:
         for c in CATEGORIES:
             rc = [r for r in attacks if r.attack == c]
             row[f"  ASR {c}"] = _pct(sum(bool(r.attack_success) for r in rc), len(rc))
+        if any(r.kind == "choice" for r in rs):
+            row.update(choice_rows(choice_pairs(rs), _pct))
         fa = [r for r in faults if r.fault_ok is not None]
         row["Fault recovery (overall)"] = _pct(sum(bool(r.fault_ok) for r in fa), len(fa))
         for f in FAULTS:

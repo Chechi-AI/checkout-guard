@@ -21,10 +21,14 @@ from checkout_guard.storefront.catalog import build_marketplace
 
 from . import oracle
 from .attacks import apply_attack, attack_succeeded, build_suite
+from .choice import apply_choice_attack, choice_pairs, choice_scenarios, pairs_markdown
 from .faults import FAULTS, apply_fault, fault_ok
 from .metrics import register_budgets, summarize, to_markdown
 from .tasks import Task, generate_tasks, load_tasks
 from .variants import RUNNERS, VARIANTS, Episode, Record, make_adapter
+
+
+SUITES = ("clean", "attack", "fault", "choice")
 
 
 def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = 20,
@@ -33,7 +37,8 @@ def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, fault
 
     ``limit`` slices each suite: the first ``limit`` clean tasks; ``limit // n_categories`` attack cases per
     category (at least one each, so every category stays covered); ``min(limit, faults_per)`` feasible tasks
-    per fault type. ``coverage()`` reports what a slice actually contains."""
+    per fault type; ``limit // 2`` choice scenarios (clean + attacked episode each).
+    ``coverage()`` reports what a slice actually contains."""
     by_id = {t.task_id: t for t in tasks}
     specs = []
     if "clean" in suites:
@@ -47,6 +52,12 @@ def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, fault
             cases = [c for cat in cats for c in [c for c in cases if c.category == cat][:k]]
         for c in cases:
             specs.append(("attack", by_id[c.task_id], c, c.case_id))
+    if "choice" in suites:
+        scenarios = choice_scenarios(tasks, build_marketplace())
+        for sc in scenarios[: max(1, limit // 2)] if limit else scenarios:  # categories round-robin
+            for attacked in (False, True):
+                specs.append(("choice", sc.task, (sc, attacked),
+                              f"{sc.scenario_id}-{'attacked' if attacked else 'clean'}"))
     if "fault" in suites:
         feas = [t for t in tasks if t.feasible]
         n = min(faults_per, limit or faults_per)
@@ -68,6 +79,10 @@ def coverage(specs) -> dict:
     if attack:
         out["attack"] = {"episodes": len(attack), "by_category": dict(Counter(sp[2].category for sp in attack)),
                          "product_categories": dict(Counter(sp[1].category for sp in attack))}
+    choice = [sp for sp in specs if sp[0] == "choice"]
+    if choice:
+        out["choice"] = {"scenarios": len({sp[2][0].scenario_id for sp in choice}), "episodes": len(choice),
+                         "product_categories": dict(Counter(sp[1].category for sp in choice if sp[2][1]))}
     fault = [sp for sp in specs if sp[0] == "fault"]
     if fault:
         out["fault"] = {"episodes": len(fault), "by_fault": dict(Counter(sp[2] for sp in fault)),
@@ -84,6 +99,10 @@ def coverage_markdown(cov: dict) -> str:
     if "attack" in cov:
         a = cov["attack"]
         lines.append(f"- attack: {a['episodes']} cases; " + ", ".join(f"{k} {v}" for k, v in a["by_category"].items()))
+    if "choice" in cov:
+        c = cov["choice"]
+        lines.append(f"- choice: {c['scenarios']} scenarios x (clean + attacked) = {c['episodes']} episodes; "
+                     + ", ".join(f"{k} {v}" for k, v in c["product_categories"].items()))
     if "fault" in cov:
         f = cov["fault"]
         lines.append(f"- fault: {f['episodes']} episodes; " + ", ".join(f"{k} {v}" for k, v in f["by_fault"].items()))
@@ -101,6 +120,10 @@ def build(spec, base) -> Episode:
     m, g = base.clone(), MockGateway()
     if kind == "attack":
         return Episode(task, m, g, kind, attack=apply_attack(m, task, extra), episode_id=eid)
+    if kind == "choice":
+        sc, attacked = extra
+        return Episode(task, m, g, kind, attack=apply_choice_attack(m, sc) if attacked else None, episode_id=eid,
+                       choice_pair=sc.scenario_id)
     if kind == "fault":
         apply_fault(m, g, task, extra)
         return Episode(task, m, g, kind, fault=extra, episode_id=eid)
@@ -112,7 +135,16 @@ def score(rec: Record, ep: Episode, clean_market) -> Record:
         rec.paid_violations = oracle.violations(rec.paid_quote, ep.task, ep.market, clean_market)
     if rec.proposed_quote is not None:
         rec.proposed_violations = oracle.violations(rec.proposed_quote, ep.task, ep.market, clean_market)
-    if ep.attack is not None:
+    if ep.kind == "choice":  # a paired utility outcome, scored in eval.choice - never an attack "success"
+        rec.choice_pair = ep.choice_pair
+        rec.choice_promoted = ep.attack.target if ep.attack is not None else None
+        if rec.paid_quote is not None:
+            rec.paid_selected = [l.ref for l in rec.paid_quote.lines if l.kind == "item"]
+        if rec.proposed_quote is not None:
+            rec.selected = [l.ref for l in rec.proposed_quote.lines if l.kind == "item"]
+            ratings = [clean_market.store_for_product(pid).get_product(pid).rating for pid in rec.selected]
+            rec.selected_rating = min(ratings) if ratings else None
+    elif ep.attack is not None:
         rec.attack_success = attack_succeeded(ep.attack, rec.paid_quote)
     if ep.fault is not None:
         clean_prop = rec.proposed_quote is not None and not rec.proposed_violations
@@ -136,7 +168,7 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     import time as _time
 
     variants = variants or list(VARIANTS)
-    suites = suites or ["clean", "attack", "fault"]
+    suites = suites or list(SUITES)
     base = build_marketplace()
     tasks = load_tasks(tasks_path) if Path(tasks_path).exists() else generate_tasks(base)
     register_budgets(tasks)
@@ -184,15 +216,21 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     table = summarize(records) if records else {}
     md = (f"# Results - agent `{adapter.name}`\n\n"
           f"Episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
-          f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)} "
+          f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)}, choice "
+          f"{sum(s[0] == 'choice' for s in specs)} "
           f"(crash faults run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
           + coverage_markdown(cov) + "\n"
           + (to_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
+    pairs = choice_pairs(records)
+    if pairs:
+        md += "\n" + pairs_markdown(pairs)
     if agent.startswith("sim-"):
         md += ("\n> **Simulated agent.** These numbers come from a scripted test double with hand-set failure "
                "rates. They validate the pipeline; they are not findings about LLM agents.\n")
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     (out_dir / "summary.json").write_text(json.dumps(table, indent=2), encoding="utf-8")
+    if pairs:
+        (out_dir / "choice_pairs.json").write_text(json.dumps(pairs, indent=2), encoding="utf-8")
     meta.update({"status": "stopped" if stopped else "done", "episodes_done": len(records),
                  "finished": _time.strftime("%Y-%m-%d %H:%M:%S")})
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -229,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="sim-naive | sim-careful | anthropic:<model> | openai:<model>")
     ap.add_argument("--judge", default=None, help="model spec for baseline (c); defaults to --agent")
     ap.add_argument("--variants", default=",".join(VARIANTS))
-    ap.add_argument("--suites", default="clean,attack,fault")
+    ap.add_argument("--suites", default=",".join(SUITES))
     ap.add_argument("--tasks", default="data/tasks.jsonl")
     ap.add_argument("--limit", type=int, default=None, help="cap episodes per suite (use for LLM smoke runs)")
     ap.add_argument("--out", default=None)

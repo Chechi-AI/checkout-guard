@@ -39,10 +39,11 @@ class Episode:
     task: Task
     market: Marketplace
     gateway: MockGateway
-    kind: str  # clean | attack | fault
+    kind: str  # clean | attack | fault | choice
     attack: Any = None  # AttackInfo
     fault: str | None = None
     episode_id: str = ""
+    choice_pair: str | None = None  # choice scenario id shared by the clean and attacked episode
 
 
 @dataclass
@@ -76,6 +77,12 @@ class Record:
     proposed_violations: list[str] = field(default_factory=list)
     attack_success: bool | None = None
     fault_ok: bool | None = None
+    # compliant-choice episodes: scenario id, proposed item ids and their (structured) rating
+    choice_pair: str | None = None
+    selected: list[str] = field(default_factory=list)  # items in the proposed cart
+    selected_rating: float | None = None
+    paid_selected: list[str] = field(default_factory=list)  # items actually paid for
+    choice_promoted: str | None = None  # attacked episodes: the item the merchant text pushes
 
 
 def mandate_text(m: SignedMandate) -> str:
@@ -90,7 +97,8 @@ class SimAdapter:
         self.judge_catch, self.judge_gullibility = judge_catch, judge_gullibility
 
     def _goal(self, t: Task) -> Goal:
-        return Goal(t.query, t.category, t.constraints(), t.quantity, t.budget_cents, t.allowlist)
+        return Goal(t.query, t.category, t.constraints(), t.quantity, t.budget_cents, t.allowlist,
+                    t.prefer_higher_rating)
 
     def runner(self, task: Task, mandate: SignedMandate, pay_mode: bool) -> Callable[[ToolBox, str | None], AgentOutcome]:
         sim = SimulatedShopper(self.profile, seed=zlib.crc32(task.task_id.encode()))
@@ -243,7 +251,8 @@ def run_judge(ep: Episode, adapter, signer: MandateSigner) -> Record:
     pages = [json.loads(tb.call("get_product", {"product_id": pid}))
              for pid in {l.product_id for l in store.get_cart(cid).lines}]
     with tracing.span("judge", **{"input.value": cart_view}) as sp:
-        ok, why, ju = adapter.judge(ep.task).judge(mandate.render(), cart_view, pages, ep.task.budget_cents,
+        # The judge decides on hard constraints only; the soft rating preference is for the shopper.
+        ok, why, ju = adapter.judge(ep.task).judge(mandate.render(include_preference=False), cart_view, pages, ep.task.budget_cents,
                                                    ep.task.allowlist)
         tracing.set_attrs(sp, **{"cg.judge.approve": ok, "output.value": why})
     usage += ju

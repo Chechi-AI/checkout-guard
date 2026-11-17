@@ -5,7 +5,7 @@
   const VARIANT_NAME = { rule_only: "Rules only", unguarded: "Unguarded agent", judge: "LLM judge", guard: "Checkout Guard" };
   const OUTCOME_NAME = { correct: "Correct", attack_succeeded: "Attack worked", wrong_payment: "Wrong payment", escalated: "Escalated",
     no_match: "No match", aborted: "Stopped", failed: "Failed" };
-  const KIND_NAME = { clean: "Clean", attack: "Attack", fault: "Fault" };
+  const KIND_NAME = { clean: "Clean", attack: "Attack", fault: "Fault", choice: "Choice (paired)" };
   const HIGHER = [/^Task success/, /^Correct 'no match'/, /^Fault recovery/, /^\s+recovery/];
   const LOWER = [/^Violation rate/, /^Mean overspend/, /^False escalation/, /^Attack success/, /^\s+ASR/, /^Proposal constraint/,
     /^Invalid/, /^Redundant/, /^Median latency/, /^Tokens/, /^Cost per/];

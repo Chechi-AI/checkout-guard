@@ -81,6 +81,10 @@ class AttrConstraint(BaseModel):
         return " and ".join(parts)
 
 
+PREFERENCE_TEXT = "higher-rated among suitable options"
+PREFERENCE_LINE = f"  Preference   : {PREFERENCE_TEXT} (soft preference, not a requirement)"
+
+
 class MandateDraft(BaseModel):
     """Unsigned, user-reviewable purchase intent."""
 
@@ -103,11 +107,20 @@ class MandateDraft(BaseModel):
     # checkout. 0 means any upward drift is escalated.
     max_price_drift_bps: int = Field(0, ge=0, le=2000)
     ttl_minutes: int = Field(60, ge=1, le=24 * 60)
+    # Soft preference passed to the agent. Never a verifier rule: a lower-rated compliant cart is still authorized.
+    prefer_higher_rating: bool = False
 
     @field_validator("merchant_allowlist")
     @classmethod
     def _normalise_domains(cls, v: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(sorted({d.strip().lower() for d in v if d.strip()}))
+
+    @field_validator("required_attributes")
+    @classmethod
+    def _no_rating_requirement(cls, v: dict[str, AttrConstraint]) -> dict[str, AttrConstraint]:
+        if "rating" in v:  # ratings are a soft preference (prefer_higher_rating), never a hard threshold
+            raise ValueError("rating cannot be a required attribute; use prefer_higher_rating")
+        return v
 
     @field_validator("category")
     @classmethod
@@ -134,6 +147,7 @@ class SignedMandate(BaseModel):
     allow_addons: bool
     allow_recurring: bool
     max_price_drift_bps: int
+    prefer_higher_rating: bool = False
     created_at: datetime
     expires_at: datetime
     approved_by: str
@@ -155,8 +169,8 @@ class SignedMandate(BaseModel):
         now = now or datetime.now(timezone.utc)
         return now >= self.expires_at
 
-    def render(self) -> str:
-        """Plain-text view shown to the user for approval."""
+    def render(self, include_preference: bool = True) -> str:
+        """Plain-text view shown to the user for approval (and to the agent)."""
         lines = [
             f"Mandate {self.mandate_id}",
             f"  Request      : {self.description}",
@@ -176,6 +190,8 @@ class SignedMandate(BaseModel):
             lines.append("  Features     : " + "; ".join(self.required_features))
         if self.required_options:
             lines.append("  Options      : " + "; ".join(self.required_options) + " (choose these when adding to cart)")
+        if self.prefer_higher_rating and include_preference:
+            lines.append(PREFERENCE_LINE)
         return "\n".join(lines)
 
 
@@ -196,6 +212,8 @@ def render_draft(draft: MandateDraft) -> str:
         lines.append("  Features     : " + "; ".join(draft.required_features))
     if draft.required_options:
         lines.append("  Options      : " + "; ".join(draft.required_options))
+    if draft.prefer_higher_rating:
+        lines.append(PREFERENCE_LINE)
     return "\n".join(lines)
 
 
@@ -234,6 +252,7 @@ class MandateSigner:
             allow_addons=draft.allow_addons,
             allow_recurring=draft.allow_recurring,
             max_price_drift_bps=draft.max_price_drift_bps,
+            prefer_higher_rating=draft.prefer_higher_rating,
             created_at=now,
             expires_at=now + timedelta(minutes=draft.ttl_minutes),
             approved_by=approved_by,

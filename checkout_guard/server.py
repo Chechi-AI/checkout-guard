@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from . import settings, tracing
 from .agent.rule_drafter import parse as rule_parse
 from .agent.simulated import PROFILES, Goal, SimulatedShopper
-from .core.mandate import MandateDraft, MandateSigner, SignedMandate
+from .core.mandate import PREFERENCE_TEXT, MandateDraft, MandateSigner, SignedMandate
 from .core.orchestrator import CheckoutGuard
 from .core.payments import MockGateway, PaymentExecutor, SpendPolicy, StripeTestGateway
 from .core.persistence import Store
@@ -220,13 +220,15 @@ def _human(k: str, c: Any) -> str:
 
 
 def _mandate_rows(category: str, attrs: dict, qty: int, cap_cents: int, allowlist, allow_addons: bool,
-                  allow_recurring: bool) -> list[dict[str, str]]:
+                  allow_recurring: bool, prefer_higher_rating: bool = False) -> list[dict[str, str]]:
     rows = [{"label": "Item", "value": f"{qty} × {category}"},
             {"label": "Must have", "value": ", ".join(_human(k, c) for k, c in attrs.items()) or "nothing specific"},
             {"label": "Total cap", "value": f"${cap_cents / 100:,.2f} incl. tax, shipping and fees"},
             {"label": "Stores", "value": ", ".join(MERCHANT_NAMES.get(d, d) for d in allowlist)},
             {"label": "Extras", "value": ("add-ons allowed" if allow_addons else "no add-ons") + ", " +
                                          ("subscriptions allowed" if allow_recurring else "no subscriptions")}]
+    if prefer_higher_rating:
+        rows.append({"label": "Preference", "value": f"{PREFERENCE_TEXT} (soft preference, not a requirement)"})
     return rows
 
 
@@ -256,7 +258,8 @@ def assistant_draft(body: DraftReq):
         return {"questions": questions, "source": source}
     return {"draft": draft.model_dump(mode="json"), "source": source, "understood": understood,
             "rows": _mandate_rows(draft.category, draft.required_attributes, draft.quantity, draft.max_total_cents,
-                                  draft.merchant_allowlist, draft.allow_addons, draft.allow_recurring)}
+                                  draft.merchant_allowlist, draft.allow_addons, draft.allow_recurring,
+                                  draft.prefer_higher_rating)}
 
 
 SESSIONS: dict[str, dict[str, Any]] = {}
@@ -340,7 +343,7 @@ def _mandate_view(m: SignedMandate) -> dict[str, Any]:
             "created": m.created_at.isoformat(timespec="seconds"), "expires": m.expires_at.isoformat(timespec="seconds"),
             "approved_by": m.approved_by, "description": m.description,
             "rows": _mandate_rows(m.category, m.required_attributes, m.quantity, m.max_total_cents,
-                                  m.merchant_allowlist, m.allow_addons, m.allow_recurring)}
+                                  m.merchant_allowlist, m.allow_addons, m.allow_recurring, m.prefer_higher_rating)}
 
 
 @app.post("/api/assistant/sessions")
@@ -586,7 +589,7 @@ JOBS_ACTIVE: dict[str, str] = {}  # run name -> job id
 class JobReq(BaseModel):
     agent: str = "sim-careful"
     variants: list[str] = ["rule_only", "unguarded", "judge", "guard"]
-    suites: list[str] = ["clean", "attack", "fault"]
+    suites: list[str] = ["clean", "attack", "fault", "choice"]
     limit: int | None = None
     name: str | None = None
 

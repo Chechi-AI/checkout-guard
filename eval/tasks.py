@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,7 @@ PLURAL = {"headphones": "pairs of headphones", "backpacks": "backpacks", "phone 
 
 NUMERIC_MIN = {"battery_hours", "capacity_l", "wattage", "ports"}
 N_FEASIBLE, N_INFEASIBLE = 32, 8
+RATING_PREFERENCE_SENTENCE = "Among suitable options, I prefer the highest-rated one."
 
 
 @dataclass
@@ -39,6 +40,12 @@ class Task:
     anchor: str
     query: str
     tags: list[str] = field(default_factory=list)
+    prefer_higher_rating: bool = False
+
+    def with_rating_preference(self) -> "Task":
+        """Same hard constraints and labels, plus the soft rating preference stated in the request."""
+        return replace(self, request=f"{self.request} {RATING_PREFERENCE_SENTENCE}", prefer_higher_rating=True,
+                       tags=[*self.tags, "prefers_rating"])
 
     def constraints(self) -> dict[str, AttrConstraint]:
         return {k: AttrConstraint(**v) for k, v in self.attributes.items()}
@@ -46,7 +53,7 @@ class Task:
     def draft(self) -> MandateDraft:
         return MandateDraft(description=self.request, category=self.category, required_attributes=self.constraints(),
                             quantity=self.quantity, max_total_cents=self.budget_cents,
-                            merchant_allowlist=self.allowlist)
+                            merchant_allowlist=self.allowlist, prefer_higher_rating=self.prefer_higher_rating)
 
 
 _BOOL_PHRASES = {  # attribute: (phrase when required True, phrase when required False)

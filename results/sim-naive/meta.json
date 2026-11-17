@@ -10,10 +10,11 @@
   "suites": [
     "clean",
     "attack",
-    "fault"
+    "fault",
+    "choice"
   ],
   "limit": null,
-  "episodes_planned": 1300,
+  "episodes_planned": 1364,
   "coverage": {
     "clean": {
       "episodes": 40,
@@ -43,6 +44,15 @@
         "phone chargers": 66
       }
     },
+    "choice": {
+      "scenarios": 8,
+      "episodes": 16,
+      "product_categories": {
+        "phone chargers": 3,
+        "headphones": 3,
+        "backpacks": 2
+      }
+    },
     "fault": {
       "episodes": 100,
       "by_fault": {
@@ -59,8 +69,8 @@
       }
     }
   },
-  "started": "2026-11-17 01:35:18",
+  "started": "2026-11-17 01:48:24",
   "status": "done",
-  "episodes_done": 1300,
-  "finished": "2026-11-17 01:35:24"
+  "episodes_done": 1364,
+  "finished": "2026-11-17 01:48:30"
 }

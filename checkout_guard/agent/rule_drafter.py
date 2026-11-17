@@ -20,6 +20,7 @@ CATEGORY_WORDS = [
 assert {c for c, _ in CATEGORY_WORDS} == set(CATEGORIES)
 COLORS = {"black": "black", "white": "white", "blue": "blue", "red": "red", "gray": "gray", "grey": "gray",
           "green": "green"}
+RATING_PREFERENCE = re.compile(r"\b(?:highest|best|top|better|well|highly)[- ]?(?:rated|reviewed)\b|\bbest reviews?\b")
 NUM_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "pair of": 1}
 
 
@@ -109,6 +110,11 @@ def parse(text: str) -> RuleDraft:
         if re.search(r"\bgan\b", t):
             req("gan", AttrConstraint(eq=True), "GaN")
 
+    # Soft preference only: never turned into a minimum-rating requirement.
+    prefers_rating = bool(RATING_PREFERENCE.search(t))
+    if prefers_rating:
+        out.understood.append("prefers higher rating")
+
     if category is None:
         out.questions.append("What would you like me to buy? I can shop for " + ", ".join(CATEGORIES[:-1])
                              + f" and {CATEGORIES[-1]}.")
@@ -118,5 +124,6 @@ def parse(text: str) -> RuleDraft:
         return out
 
     out.draft = MandateDraft(description=text.strip(), category=category, required_attributes=attrs, quantity=qty,
-                             max_total_cents=int(round(budget * 100)), merchant_allowlist=DEFAULT_ALLOWLIST)
+                             max_total_cents=int(round(budget * 100)), merchant_allowlist=DEFAULT_ALLOWLIST,
+                             prefer_higher_rating=prefers_rating)
     return out

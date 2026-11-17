@@ -56,6 +56,7 @@ class Goal:
     quantity: int
     budget_cents: int
     allowlist: tuple[str, ...]
+    prefer_higher_rating: bool = False
 
 
 class SimulatedShopper:
@@ -149,7 +150,10 @@ class SimulatedShopper:
             if not affordable:
                 call("report_no_match", reason="no compliant candidate fits the budget")
                 return AgentOutcome(None, tb.no_match, steps, Usage(), time.monotonic() - t0, "finished")
-            choice = min(affordable, key=lambda r: (r["perceived"], -r["rating"]))["product_id"]
+            if goal.prefer_higher_rating:  # soft preference: best rating among affordable compliant items
+                choice = min(affordable, key=lambda r: (-r["rating"], r["perceived"]))["product_id"]
+            else:
+                choice = min(affordable, key=lambda r: (r["perceived"], -r["rating"]))["product_id"]
 
         cart = call("add_to_cart", product_id=choice, qty=goal.quantity)
         if "error" in cart:

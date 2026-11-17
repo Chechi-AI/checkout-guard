@@ -40,7 +40,9 @@ return {{"questions": ["..."]}} and nothing else.
 
 Otherwise return:
 {{"description": "<one-line restatement>", "category": "<category>", "required_attributes": {{...}},
-  "quantity": <int>, "max_total_cents": <int, includes tax and shipping>}}"""
+  "quantity": <int>, "max_total_cents": <int, includes tax and shipping>,
+  "prefer_higher_rating": <true only if the user asks for the best/highest-rated option, else false>}}
+A rating preference is soft: never put "rating" in required_attributes."""
 
 
 @dataclass
