@@ -70,6 +70,7 @@ class Record:
     cost_usd: float = 0.0
     wall_s: float = 0.0
     charges: int = 0
+    authorization: str | None = None  # paid on the mandate alone ("mandate") or after user approval ("exact_quote")
     repairs: int = 0
     history: list[str] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
@@ -211,6 +212,7 @@ def run_guard(ep: Episode, adapter, signer: MandateSigner) -> Record:
     rec.proposed_quote = res.verification.quote if res.verification else None
     rec.proposals = [v.quote for v in res.verifications if v.quote is not None]
     rec.paid_quote = rec.proposed_quote if final == "PAID" else None
+    rec.authorization = res.execution.authorization if final == "PAID" and res.execution else None
     rec.repairs = res.repairs
     rec.history = res.history
     _fill(rec, res.toolbox, res.usage, adapter.name, res.agent_steps, ep)

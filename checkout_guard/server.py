@@ -408,7 +408,8 @@ def _session_view(sess: dict[str, Any]) -> dict[str, Any]:
         "violations": [{"code": v.code, "detail": v.detail, "ref": v.ref} for v in ver.violations] if ver else [],
         "quote_digest": ver.quote_digest if ver else None,
         "payment": ({"status": res.execution.status, "id": res.execution.payment_id,
-                     "amount": res.execution.amount_cents / 100} if res.execution else None),
+                     "amount": res.execution.amount_cents / 100, "authorization": res.execution.authorization}
+                    if res.execution else None),
         "rationale": res.toolbox.proposal.get("rationale") if res.toolbox and res.toolbox.proposal else None,
         "steps": len(res.toolbox.log) if res.toolbox else 0,
         "tokens": res.usage.input_tokens + res.usage.output_tokens,
@@ -446,11 +447,15 @@ def decide(sid: str, body: Decision):
     elif body.action == "approve_once":
         if not body.quote_digest or not res.cart_id:
             raise HTTPException(400, "approve_once needs the quote the user saw")
-        ex = EXECUTOR.execute_user_override(sess["mandate"], sess["market"], res.cart_id, body.quote_digest, "you")
+        shown_digest = res.verification.quote_digest if res.verification else None
+        if body.quote_digest != shown_digest:
+            raise HTTPException(409, "Not paid: that is not the cart you were shown. Review it again.")
+        approval = SIGNER.approve_quote(sess["mandate"], res.cart_id, shown_digest, approved_by="you")
+        ex = EXECUTOR.execute_exact_quote(sess["mandate"], sess["market"], approval)
         if ex.status != "paid":
             raise HTTPException(409, f"Not paid: {ex.reason}")
         res.execution = ex
-        sm.to(S.PAID, {"payment_id": ex.payment_id, "override": True})
+        sm.to(S.PAID, {"payment_id": ex.payment_id, "authorization": "exact_quote", "approval_id": approval.approval_id})
         res.final_state, res.reason = S.PAID, "Paid after you approved this exact cart."
     else:
         raise HTTPException(400, "unknown action")

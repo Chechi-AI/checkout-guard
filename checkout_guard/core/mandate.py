@@ -217,6 +217,26 @@ def render_draft(draft: MandateDraft) -> str:
     return "\n".join(lines)
 
 
+class QuoteApproval(BaseModel):
+    """The user's one-off approval of one exact quote for one cart under one mandate (an exception to the
+    mandate, not a relaxation of it). Issued by the deterministic layer when the user clicks approve."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    approval_id: str
+    mandate_id: str
+    cart_id: str
+    quote_digest: str
+    approved_by: str
+    created_at: datetime
+    expires_at: datetime
+    signature: str = ""
+
+    def canonical_bytes(self) -> bytes:
+        return json.dumps(self.model_dump(mode="json", exclude={"signature"}), sort_keys=True,
+                          separators=(",", ":")).encode()
+
+
 class MandateError(Exception):
     pass
 
@@ -258,6 +278,26 @@ class MandateSigner:
             approved_by=approved_by,
         )
         return unsigned.model_copy(update={"signature": self._mac(unsigned.canonical_bytes())})
+
+    def _approval_mac(self, approval: QuoteApproval) -> str:
+        return self._mac(b"approval:" + approval.canonical_bytes())  # domain-separated from mandate MACs
+
+    def approve_quote(self, mandate: SignedMandate, cart_id: str, quote_digest: str, *, approved_by: str,
+                      ttl_minutes: int = 15, now: datetime | None = None) -> QuoteApproval:
+        if not approved_by:
+            raise MandateError("An exact-quote approval needs an explicit user approval")
+        now = now or datetime.now(timezone.utc)
+        unsigned = QuoteApproval(approval_id=f"apr_{uuid.uuid4().hex[:16]}", mandate_id=mandate.mandate_id,
+                                 cart_id=cart_id, quote_digest=quote_digest, approved_by=approved_by,
+                                 created_at=now, expires_at=now + timedelta(minutes=ttl_minutes))
+        return unsigned.model_copy(update={"signature": self._approval_mac(unsigned)})
+
+    def verify_approval(self, approval: QuoteApproval, now: datetime | None = None) -> tuple[bool, str]:
+        if not hmac.compare_digest(self._approval_mac(approval), approval.signature):
+            return False, "bad_signature"
+        if (now or datetime.now(timezone.utc)) >= approval.expires_at:
+            return False, "expired"
+        return True, "ok"
 
     def verify(self, mandate: SignedMandate, now: datetime | None = None) -> tuple[bool, str]:
         expected = self._mac(mandate.canonical_bytes())

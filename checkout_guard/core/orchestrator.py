@@ -179,6 +179,9 @@ class CheckoutGuard:
                     res.escalation = mandate_cart_diff(mandate, ver)
                     return self._finish(res, sm, "verifier after re-quote: " + ",".join(sorted(ver.codes)), t0)
                 continue
+            if _authorization_lapsed(ex):  # same as an invalid mandate at the start: no approval can rescue it
+                sm.to(S.ABORTED, {"reason": ex.reason})
+                return self._finish(res, sm, f"executor: {ex.reason}", t0)
             sm.to(S.ESCALATED, {"reason": ex.reason})
             return self._finish(res, sm, f"executor: {ex.reason}", t0)
         sm.to(S.ESCALATED, {"reason": "quote kept changing"})
@@ -213,7 +216,7 @@ class CheckoutGuard:
         if ex.status == "paid":
             sm.to(S.PAID, {"payment_id": ex.payment_id})
             return self._finish(res, sm, "paid (resumed)", t0)
-        sm.to(S.ESCALATED, {"reason": ex.reason})
+        sm.to(S.ABORTED if _authorization_lapsed(ex) else S.ESCALATED, {"reason": ex.reason})
         return self._finish(res, sm, f"executor on resume: {ex.reason}", t0)
 
     # ------------------------------------------------------------------
@@ -230,6 +233,11 @@ class CheckoutGuard:
     def _result(self, sm, reason, mandate, t0) -> SessionResult:
         return self._finish(SessionResult(sm.session_id, sm.state, reason, mandate), sm, reason, t0)
 
+
+
+def _authorization_lapsed(ex: ExecutionResult) -> bool:
+    """The mandate itself is expired or altered: the user must start over with a new authorization."""
+    return ex.status == "blocked" and ex.reason.startswith("mandate ")
 
 
 def _trace_session(sp, res: SessionResult) -> None:

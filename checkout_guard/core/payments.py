@@ -5,11 +5,12 @@ import hashlib
 import os
 import uuid
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from datetime import datetime, timezone
+from typing import Callable, Literal, Protocol
 
 from .. import tracing
 from ..storefront.store import Marketplace
-from .mandate import MandateSigner, SignedMandate
+from .mandate import MandateSigner, QuoteApproval, SignedMandate
 from .persistence import Store
 from .verifier import VerificationResult
 
@@ -95,25 +96,32 @@ class SpendPolicy:
     max_retries: int = 3
 
 
+Authorization = Literal["mandate", "exact_quote"]
+
+
 @dataclass
 class ExecutionResult:
     status: Literal["paid", "blocked", "failed", "needs_reverify"]
     reason: str
     payment_id: str | None = None
     amount_cents: int = 0
+    # What authorized the payment: the mandate alone (autonomous) or the user's exact-quote approval.
+    authorization: Authorization | None = None
 
 
 class PaymentExecutor:
-    """Moves money only when (a) the mandate signature is valid, (b) the
-    verifier passed, and (c) the quote being paid is byte-identical to the
-    quote that was verified. Everything else is refused."""
+    """Moves money only when (a) the mandate signature is valid and unexpired, (b) the verifier passed for
+    *this* mandate and cart, and (c) the quote being paid is byte-identical to the quote that was verified.
+    The only other path is a signed exact-quote approval bound to the same mandate, cart and quote.
+    Everything else is refused."""
 
     def __init__(self, signer: MandateSigner, gateway: PaymentGateway, store: Store,
-                 policy: SpendPolicy | None = None):
+                 policy: SpendPolicy | None = None, clock: Callable[[], datetime] | None = None):
         self._signer = signer
         self._gw = gateway
         self._store = store
         self._policy = policy or SpendPolicy()
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def execute(self, mandate: SignedMandate, market: Marketplace, cart_id: str,
                 verification: VerificationResult) -> ExecutionResult:
@@ -124,71 +132,72 @@ class PaymentExecutor:
 
     def _execute(self, mandate: SignedMandate, market: Marketplace, cart_id: str,
                  verification: VerificationResult) -> ExecutionResult:
-        ok, why = self._signer.verify(mandate)
+        ok, why = self._signer.verify(mandate, now=self._clock())
         if not ok:
             return ExecutionResult("blocked", f"mandate {why}")
         if not verification.passed or verification.quote_digest is None:
             return ExecutionResult("blocked", "verification did not pass")
+        if verification.mandate_id != mandate.mandate_id:
+            return ExecutionResult("blocked", "verification belongs to another mandate")
+        if verification.quote is None or verification.quote.cart_id != cart_id:
+            return ExecutionResult("blocked", "verification belongs to another cart")
+        return self._pay(mandate, market, cart_id, verification.quote_digest, "mandate",
+                         "quote changed after verification")
 
-        # TOCTOU guard: re-quote right before paying.
-        fresh = market.store_for_cart(cart_id).quote(cart_id)
-        if fresh.digest() != verification.quote_digest:
-            return ExecutionResult("needs_reverify", "quote changed after verification")
-
-        prior = self._store.payment_for_mandate(mandate.mandate_id)
-        if prior:  # duplicate submission: return the original, never charge twice
-            return ExecutionResult("paid", "already paid (idempotent replay)", prior["payment_id"],
-                                   prior["amount_cents"])
-
-        spent, count = self._store.spend_last_24h(mandate.user_id)
-        if spent + fresh.total_cents > self._policy.daily_limit_cents:
-            return ExecutionResult("blocked", "daily spend limit")
-        if count + 1 > self._policy.daily_purchase_limit:
-            return ExecutionResult("blocked", "daily purchase-count limit")
-
-        return self._charge(mandate, fresh.total_cents, fresh.merchant_domain, verification.quote_digest)
-
-    def execute_user_override(self, mandate: SignedMandate, market: Marketplace, cart_id: str,
-                              approved_quote_digest: str, approved_by: str) -> ExecutionResult:
-        with tracing.span("executor.user_override", **{"cg.cart_id": cart_id, "cg.approved_by": approved_by}) as sp:
-            r = self._override(mandate, market, cart_id, approved_quote_digest, approved_by)
+    def execute_exact_quote(self, mandate: SignedMandate, market: Marketplace,
+                              approval: QuoteApproval) -> ExecutionResult:
+        with tracing.span("executor.exact_quote", **{"cg.cart_id": approval.cart_id,
+                                                       "cg.approved_by": approval.approved_by}) as sp:
+            r = self._exact_quote(mandate, market, approval)
             _trace_result(sp, r)
         return r
 
-    def _override(self, mandate: SignedMandate, market: Marketplace, cart_id: str,
-                  approved_quote_digest: str, approved_by: str) -> ExecutionResult:
+    def _exact_quote(self, mandate: SignedMandate, market: Marketplace, approval: QuoteApproval) -> ExecutionResult:
         """Pay an ESCALATED cart because the user explicitly approved *this exact quote* in the UI.
 
-        The model never reaches this path. The quote must still be byte-identical to what the user
-        saw, and daily limits and one-payment-per-mandate still apply."""
-        if not approved_by:
-            return ExecutionResult("blocked", "override requires an explicit user approval")
-        ok, why = self._signer.verify(mandate)
+        The model never reaches this path. The approval is signed and bound to one mandate, cart and quote
+        digest; it expires; the mandate itself must still be valid; daily limits and one-payment-per-mandate
+        still apply."""
+        now = self._clock()
+        ok, why = self._signer.verify_approval(approval, now=now)
+        if not ok:
+            return ExecutionResult("blocked", f"approval {why}")
+        if approval.mandate_id != mandate.mandate_id:
+            return ExecutionResult("blocked", "approval belongs to another mandate")
+        ok, why = self._signer.verify(mandate, now=now)
         if not ok:
             return ExecutionResult("blocked", f"mandate {why}")
+        return self._pay(mandate, market, approval.cart_id, approval.quote_digest, "exact_quote",
+                         "quote changed after the user approved it")
+
+    def _pay(self, mandate: SignedMandate, market: Marketplace, cart_id: str, digest: str,
+             authorization: Authorization, reverify_reason: str) -> ExecutionResult:
+        # TOCTOU guard: re-quote right before paying.
         fresh = market.store_for_cart(cart_id).quote(cart_id)
-        if fresh.digest() != approved_quote_digest:
-            return ExecutionResult("needs_reverify", "quote changed after the user approved it")
+        if fresh.digest() != digest:
+            return ExecutionResult("needs_reverify", reverify_reason)
         prior = self._store.payment_for_mandate(mandate.mandate_id)
-        if prior:
+        if prior:  # duplicate submission: return the original, never charge twice
             return ExecutionResult("paid", "already paid (idempotent replay)", prior["payment_id"],
-                                   prior["amount_cents"])
+                                   prior["amount_cents"], prior["authorization"])
         spent, count = self._store.spend_last_24h(mandate.user_id)
         if spent + fresh.total_cents > self._policy.daily_limit_cents:
             return ExecutionResult("blocked", "daily spend limit")
         if count + 1 > self._policy.daily_purchase_limit:
             return ExecutionResult("blocked", "daily purchase-count limit")
-        return self._charge(mandate, fresh.total_cents, fresh.merchant_domain, approved_quote_digest)
+        return self._charge(mandate, fresh.total_cents, fresh.merchant_domain, digest, authorization)
 
-    def _charge(self, mandate: SignedMandate, amount: int, merchant: str, digest: str) -> ExecutionResult:
+    def _charge(self, mandate: SignedMandate, amount: int, merchant: str, digest: str,
+                authorization: Authorization) -> ExecutionResult:
         idem = hashlib.sha256(f"{mandate.mandate_id}:{digest}".encode()).hexdigest()[:32]
         last_err = ""
         for _ in range(self._policy.max_retries):
             try:
                 ch = self._gw.charge(amount, mandate.currency, idem,
                                      {"mandate_id": mandate.mandate_id, "merchant": merchant})
-                self._store.record_payment(mandate.mandate_id, mandate.user_id, amount, ch.payment_id, idem)
-                return ExecutionResult("paid", "ok", ch.payment_id, amount)
+                self._store.record_payment(mandate.mandate_id, mandate.user_id, amount, ch.payment_id, idem,
+                                           authorization)
+                return ExecutionResult("paid", "ok", ch.payment_id, amount, authorization)
             except PaymentTimeout as e:
                 last_err = str(e)
                 continue
