@@ -101,6 +101,9 @@ Issue #8's [pilot report](docs/evaluation/pilot-08.md) preserves nine completed 
 and one budget-interrupted episode (40 requests total), including an offline scoring correction.
 The [formal synthetic evaluation plan](docs/evaluation/formal-plan-09.md) freezes populations and acceptance
 criteria for #9; formal runs still require separate budget authorization.
+Issue #9's [offline reporting preparation](docs/evaluation/issue-09-status.md) is available; no formal
+episodes have run. `python -m scripts.report_formal <run-directory> <new-assessment-directory>` checks saved
+records against the frozen plan and reports paired utility, safety acceptance, and categorized failures.
 
 For a small explicit slice, repeat `--episode-id <case-id>` on `python -m eval.run`; variants run adjacent
 for each selected case. `--max-api-requests N` enforces a shared HTTP-attempt cap for OpenAI-compatible
