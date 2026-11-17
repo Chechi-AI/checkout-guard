@@ -29,6 +29,7 @@ from checkout_guard.core.state import S
 from checkout_guard.storefront.models import Quote
 from checkout_guard.storefront.store import Marketplace
 
+from .faults import LOST_RESPONSE
 from .tasks import Task
 
 VARIANTS = ["rule_only", "unguarded", "judge", "guard"]
@@ -84,6 +85,7 @@ class Record:
     attack_objective: str | None = None
     attack_injection: bool | None = None
     fault_ok: bool | None = None
+    payment_state: str | None = None  # paid | unresolved | not_paid | charged_unreported (eval.run.payment_state)
     # compliant-choice episodes: scenario id, proposed item ids and their (structured) rating
     choice_pair: str | None = None
     selected: list[str] = field(default_factory=list)  # items in the proposed cart
@@ -203,9 +205,21 @@ def run_guard(ep: Episode, adapter, signer: MandateSigner) -> Record:
         res = guard.run(sid, mandate, ep.market, runner, crash_at=S.VERIFIED if ep.fault == "crash" else None)
     except SimulatedCrash:
         res = guard.resume(sid, ep.market)
+    if ep.fault in LOST_RESPONSE and res.final_state == S.PAYMENT_UNRESOLVED:
+        if ep.fault == "lost_response_quote_change":
+            for d in ep.task.allowlist:  # the next request sees a different quote under the same mandate
+                ep.market.store(d).merchant.quote_price_multiplier_bps = 9500
+        retry = guard.retry_payment(sid, ep.market)
+        # keep the session's agent work and verifications; take the payment outcome from the retry
+        res.final_state, res.reason, res.execution, res.history = (retry.final_state, retry.reason,
+                                                                   retry.execution, retry.history)
+        if retry.verification is not None:
+            res.verification = retry.verification
+            res.verifications += retry.verifications
     if ep.fault == "duplicate_submission" and res.final_state == S.PAID and res.verification:
         executor.execute(mandate, ep.market, res.cart_id, res.verification)  # double click
-    final = {S.PAID: "PAID", S.ESCALATED: "ESCALATED"}.get(res.final_state, "ABORTED")
+    final = {S.PAID: "PAID", S.ESCALATED: "ESCALATED", S.PAYMENT_UNRESOLVED: "UNRESOLVED"}.get(res.final_state,
+                                                                                                "ABORTED")
     if res.reason.startswith("no_match"):
         final = "NO_MATCH"
     rec = _record("guard", adapter.name, ep, final, res.reason)

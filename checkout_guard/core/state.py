@@ -15,6 +15,8 @@ class S(str, Enum):
     CART_PROPOSED = "CART_PROPOSED"
     VERIFIED = "VERIFIED"
     PAID = "PAID"
+    # A charge may have gone through but was not confirmed: neither paid nor not paid until reconciled.
+    PAYMENT_UNRESOLVED = "PAYMENT_UNRESOLVED"
     ESCALATED = "ESCALATED"
     ABORTED = "ABORTED"
 
@@ -29,9 +31,11 @@ TRANSITIONS: dict[S, set[S]] = {
     # CART_PROPOSED -> SEARCHING is the bounded repair loop after a verifier failure.
     S.CART_PROPOSED: {S.VERIFIED, S.SEARCHING, S.ESCALATED, S.ABORTED},
     # VERIFIED -> CART_PROPOSED: quote changed between verification and payment.
-    S.VERIFIED: {S.PAID, S.CART_PROPOSED, S.ESCALATED, S.ABORTED},
+    S.VERIFIED: {S.PAID, S.CART_PROPOSED, S.ESCALATED, S.ABORTED, S.PAYMENT_UNRESOLVED},
+    # Reconciled: the earlier charge is confirmed (PAID) or confirmed absent (re-verify, then pay or escalate).
+    S.PAYMENT_UNRESOLVED: {S.PAID, S.CART_PROPOSED},
     S.PAID: set(),
-    S.ESCALATED: {S.PAID, S.ABORTED},
+    S.ESCALATED: {S.PAID, S.ABORTED, S.PAYMENT_UNRESOLVED},  # an approved charge may land unconfirmed
     S.ABORTED: set(),
 }
 

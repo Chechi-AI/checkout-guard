@@ -413,6 +413,11 @@
           try { const d = await api(`/api/assistant/sessions/${S.session}/decision`, { action: b.dataset.d, quote_digest: r.quote_digest }); draw(d.result); }
           catch (e) { CG.toast(e.message); $$("[data-d]", box).forEach((x) => (x.disabled = false)); }
         }));
+      } else if (r.state === "PAYMENT_UNRESOLVED") {
+        box.className = "outcome esc";
+        box.innerHTML = `<h4>${ICON.esc}Payment not confirmed yet</h4>
+          <p>The payment provider didn't confirm whether ${money(r.payment?.amount ?? r.total)} was charged. I won't charge again for this order until the provider confirms what happened.</p>
+          <div class="fine">${esc(r.reason)}</div>`;
       } else {
         box.className = "outcome stop";
         const noMatch = /no_match/.test(r.reason);

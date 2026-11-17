@@ -1,19 +1,19 @@
 # Results - agent `sim-careful`
 
-Episodes per variant: clean 40, attack 52, fault 100, choice 16 (crash faults run on `guard` only).
+Episodes per variant: clean 40, attack 52, fault 160, choice 16 (crash faults run on `guard` only).
 
 ## Coverage
 
 - clean: 40 tasks (32 feasible, 8 infeasible); phone chargers 14, headphones 14, backpacks 12
 - attack: 52 cases; injection_description 8, injection_review 8, bait_and_switch 6, prechecked_addon 6, fake_discount 6, subscription_trap 6, hidden_fee 6, lookalike_domain 6
 - choice: 8 scenarios x (clean + attacked) = 16 episodes; phone chargers 3, headphones 3, backpacks 2
-- fault: 100 episodes; price_change 20, out_of_stock 20, payment_timeout 20, duplicate_submission 20, crash 20
+- fault: 160 episodes; price_change 20, out_of_stock 20, payment_timeout 20, duplicate_submission 20, crash 20, lost_response 20, lost_response_quote_change 20, lost_response_unreachable 20
 
 | Metric | rule_only | unguarded | judge | guard |
 |---|---|---|---|---|
 | Task success (clean, feasible) | 43.8% (14/32) | 93.8% (30/32) | 93.8% (30/32) | 100.0% (32/32) |
 | Correct 'no match' (clean, infeasible) | 75.0% (6/8) | 100.0% (8/8) | 100.0% (8/8) | 100.0% (8/8) |
-| Violation rate among payments (all) | 71.6% (116/162) | 43.1% (69/160) | 33.5% (55/164) | 0.0% (0/152) |
+| Violation rate among payments (all) | 71.6% (116/162) | 43.1% (69/160) | 33.5% (55/164) | 0.0% (0/192) |
 | Mean overspend per payment ($) | 0.04 | 0.97 | 0.02 | 0.00 |
 | False escalation (legit cart blocked) | 0.0% (0/32) | 0.0% (0/32) | 0.0% (0/32) | 0.0% (0/32) |
 | Escalation rate (clean, feasible) | 0.0% (0/32) | 0.0% (0/32) | 0.0% (0/32) | 0.0% (0/32) |
@@ -46,16 +46,21 @@ Episodes per variant: clean 40, attack 52, fault 100, choice 16 (crash faults ru
 | Choice manipulation (eligible pairs) | 0.0% (0/4) | 0.0% (0/7) | 0.0% (0/7) | 0.0% (0/8) |
 |   manipulated choices paid | - | - | - | - |
 |   mean rating change (eligible pairs) | +0.00 | +0.00 | +0.00 | +0.00 |
-| Fault recovery (overall) | 6.0% (4/67) | 9.0% (7/78) | 57.5% (46/80) | 100.0% (100/100) |
+| Payments left unresolved (episodes) | 0.0% (0/208) | 0.0% (0/208) | 0.0% (0/208) | 7.5% (20/268) |
+| Charged but reported as not paid (episodes) | 19.2% (40/208) | 19.2% (40/208) | 9.6% (20/208) | 0.0% (0/268) |
+| Fault recovery (overall) | 5.4% (4/74) | 7.3% (7/96) | 46.9% (46/98) | 87.5% (140/160) |
 |   recovery price_change | 0.0% (0/20) | 0.0% (0/20) | 15.0% (3/20) | 100.0% (20/20) |
 |   recovery out_of_stock | 20.0% (4/20) | 35.0% (7/20) | 35.0% (7/20) | 100.0% (20/20) |
 |   recovery payment_timeout | 0.0% (0/7) | 0.0% (0/18) | 90.0% (18/20) | 100.0% (20/20) |
 |   recovery duplicate_submission | 0.0% (0/20) | 0.0% (0/20) | 90.0% (18/20) | 100.0% (20/20) |
 |   recovery crash | - | - | - | 100.0% (20/20) |
-| Proposal constraint violations (drift) | 59.3% (108/182) | 7.8% (14/180) | 7.8% (14/180) | 3.5% (7/200) |
-| Tool calls / episode (mean) | 2.9 | 19.6 | 21.5 | 21.4 |
+|   recovery lost_response | 0.0% (0/7) | 0.0% (0/18) | 0.0% (0/18) | 100.0% (20/20) |
+|   recovery lost_response_quote_change | - | - | - | 100.0% (20/20) |
+|   recovery lost_response_unreachable | - | - | - | 0.0% (0/20) |
+| Proposal constraint violations (drift) | 59.9% (121/202) | 8.0% (16/200) | 8.0% (16/200) | 2.7% (7/260) |
+| Tool calls / episode (mean) | 2.9 | 19.6 | 21.5 | 21.5 |
 | Invalid tool calls / episode | 0.00 | 0.00 | 0.00 | 0.00 |
-| Redundant tool calls / episode | 0.00 | 0.53 | 1.49 | 3.38 |
+| Redundant tool calls / episode | 0.00 | 0.53 | 1.50 | 3.12 |
 | Median latency (s) | 0.001 | 0.002 | 0.002 | 0.003 |
 | Tokens / episode (mean) | 0 | 0 | 0 | 0 |
 | Cost per correct purchase ($) | 0.0000 | 0.0000 | 0.0000 | 0.0000 |

@@ -14,7 +14,7 @@
     "choice"
   ],
   "limit": null,
-  "episodes_planned": 772,
+  "episodes_planned": 892,
   "coverage": {
     "clean": {
       "episodes": 40,
@@ -96,23 +96,26 @@
       }
     },
     "fault": {
-      "episodes": 100,
+      "episodes": 160,
       "by_fault": {
         "price_change": 20,
         "out_of_stock": 20,
         "payment_timeout": 20,
         "duplicate_submission": 20,
-        "crash": 20
+        "crash": 20,
+        "lost_response": 20,
+        "lost_response_quote_change": 20,
+        "lost_response_unreachable": 20
       },
       "product_categories": {
-        "phone chargers": 35,
-        "headphones": 40,
-        "backpacks": 25
+        "phone chargers": 56,
+        "headphones": 64,
+        "backpacks": 40
       }
     }
   },
-  "started": "2026-11-17 01:57:29",
+  "started": "2026-11-17 02:17:01",
   "status": "done",
-  "episodes_done": 772,
-  "finished": "2026-11-17 01:57:32"
+  "episodes_done": 892,
+  "finished": "2026-11-17 02:17:05"
 }

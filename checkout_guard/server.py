@@ -452,6 +452,13 @@ def decide(sid: str, body: Decision):
             raise HTTPException(409, "Not paid: that is not the cart you were shown. Review it again.")
         approval = SIGNER.approve_quote(sess["mandate"], res.cart_id, shown_digest, approved_by="you")
         ex = EXECUTOR.execute_exact_quote(sess["mandate"], sess["market"], approval)
+        if ex.status == "unresolved":  # may have been charged: neither paid nor not paid until confirmed
+            res.execution = ex
+            sm.to(S.PAYMENT_UNRESOLVED, {"cart_id": res.cart_id, "reason": ex.reason,
+                                         "approval_id": approval.approval_id})
+            res.final_state, res.reason = S.PAYMENT_UNRESOLVED, f"payment unresolved: {ex.reason}"
+            res.history = STORE.history(sid)
+            return {"result": _session_view(sess)}
         if ex.status != "paid":
             raise HTTPException(409, f"Not paid: {ex.reason}")
         res.execution = ex
@@ -703,6 +710,9 @@ FAULT_TEXT = {
     "payment_timeout": "The payment goes through but the response is lost twice.",
     "duplicate_submission": "The same payment is submitted a second time after it succeeds.",
     "crash": "The process dies right after verification, before payment (guard only).",
+    "lost_response": "The payment goes through but every retry's response is lost; the order is retried later.",
+    "lost_response_quote_change": "As lost_response, and the quote changes before the retry (guard only).",
+    "lost_response_unreachable": "As lost_response, and the provider can't be reached to confirm (guard only).",
 }
 
 

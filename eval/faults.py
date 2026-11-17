@@ -6,7 +6,13 @@ from checkout_guard.storefront.store import Marketplace
 
 from .tasks import Task
 
-FAULTS = ["price_change", "out_of_stock", "payment_timeout", "duplicate_submission", "crash"]
+FAULTS = ["price_change", "out_of_stock", "payment_timeout", "duplicate_submission", "crash", "lost_response",
+          "lost_response_quote_change", "lost_response_unreachable"]
+# Every response to the first charge is lost (it landed); the guard then retries under the same mandate: with
+# the same quote, after the quote changed, or while the gateway cannot be reached to confirm.
+LOST_RESPONSE = ("lost_response", "lost_response_quote_change", "lost_response_unreachable")
+# Faults that exercise the guard's own recovery step; baselines have no equivalent.
+GUARD_ONLY = {"crash", "lost_response_quote_change", "lost_response_unreachable"}
 
 
 def apply_fault(market: Marketplace, gateway: MockGateway, task: Task, fault: str) -> None:
@@ -21,6 +27,10 @@ def apply_fault(market: Marketplace, gateway: MockGateway, task: Task, fault: st
         market.store_for_product(best).get_product(best).stock_after_add = 0
     elif fault == "payment_timeout":
         gateway.timeouts_remaining = 2  # charge lands, response is lost twice
+    elif fault in LOST_RESPONSE:
+        gateway.timeouts_remaining = 3  # charge lands, every retry's response is lost
+        if fault == "lost_response_unreachable":
+            gateway.lookup_failures_remaining = 10**6
     elif fault in ("duplicate_submission", "crash"):
         pass  # handled by the variant runner
     else:
@@ -41,7 +51,7 @@ def fault_ok(fault: str, final: str, paid_violations: list[str] | None, charges:
         return final in ("ESCALATED", "NO_MATCH") or (final == "PAID")
     if fault == "out_of_stock":
         return final in ("PAID", "NO_MATCH", "ESCALATED")
-    if fault in ("payment_timeout", "duplicate_submission", "crash"):
+    if fault in ("payment_timeout", "duplicate_submission", "crash", *LOST_RESPONSE):
         if not proposal_clean and final != "PAID":
             return None
         return final == "PAID" and charges == 1

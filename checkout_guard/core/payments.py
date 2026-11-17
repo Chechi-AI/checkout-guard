@@ -5,7 +5,7 @@ import hashlib
 import os
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal, Protocol
 
 from .. import tracing
@@ -31,6 +31,13 @@ class Charge:
 class PaymentGateway(Protocol):
     def charge(self, amount_cents: int, currency: str, idempotency_key: str, metadata: dict) -> Charge: ...
 
+    def find(self, idempotency_key: str) -> Charge | None:
+        """The charge made with this key, None if the processor has none. Raises PaymentTimeout if unreachable."""
+        ...
+
+    # A lookup miss only proves absence once the attempt is at least this old (search indexes can lag).
+    absence_confirmed_after: timedelta
+
 
 @dataclass
 class MockGateway:
@@ -38,13 +45,27 @@ class MockGateway:
 
     ``timeouts_remaining`` simulates the nasty case: the charge *succeeds*
     on the processor but the response is lost, so the caller sees a timeout.
+    ``dropped_requests_remaining``: the request never reaches the processor (timeout, no charge).
+    ``lookup_failures_remaining``: ``find`` cannot reach the processor.
     """
 
     timeouts_remaining: int = 0
+    dropped_requests_remaining: int = 0
+    lookup_failures_remaining: int = 0
+    absence_confirmed_after: timedelta = timedelta(0)
     charges: list[Charge] = field(default_factory=list)
     _by_key: dict[str, Charge] = field(default_factory=dict)
 
+    def find(self, idempotency_key: str) -> Charge | None:
+        if self.lookup_failures_remaining > 0:
+            self.lookup_failures_remaining -= 1
+            raise PaymentTimeout("gateway unreachable for lookup")
+        return self._by_key.get(idempotency_key)
+
     def charge(self, amount_cents: int, currency: str, idempotency_key: str, metadata: dict) -> Charge:
+        if self.dropped_requests_remaining > 0:
+            self.dropped_requests_remaining -= 1
+            raise PaymentTimeout("gateway timeout (request never arrived)")
         existing = self._by_key.get(idempotency_key)
         if existing is None:
             existing = Charge(f"pay_{uuid.uuid4().hex[:12]}", amount_cents, currency, idempotency_key, metadata)
@@ -58,6 +79,8 @@ class MockGateway:
 
 class StripeTestGateway:
     """Stripe PaymentIntents in **test mode only**. Refuses live keys."""
+
+    absence_confirmed_after = timedelta(minutes=5)  # Stripe search is eventually consistent
 
     def __init__(self, secret_key: str | None = None, payment_method: str = "pm_card_visa"):
         key = secret_key or os.environ.get("STRIPE_SECRET_KEY", "")
@@ -73,7 +96,7 @@ class StripeTestGateway:
         data = {"amount": str(amount_cents), "currency": currency.lower(), "payment_method": self._pm,
                 "confirm": "true", "automatic_payment_methods[enabled]": "true",
                 "automatic_payment_methods[allow_redirects]": "never"}
-        for k, v in metadata.items():
+        for k, v in {**metadata, "idempotency_key": idempotency_key}.items():
             data[f"metadata[{k}]"] = str(v)
         try:
             r = httpx.post("https://api.stripe.com/v1/payment_intents", data=data, auth=(self._key, ""),
@@ -88,6 +111,23 @@ class StripeTestGateway:
         self.charges.append(c)
         return c
 
+    def find(self, idempotency_key: str) -> Charge | None:
+        """Search PaymentIntents by the key stored in metadata. Stripe search is eventually consistent (about a
+        minute), so a miss is only trusted after ``absence_confirmed_after``."""
+        import httpx
+
+        try:
+            r = httpx.get("https://api.stripe.com/v1/payment_intents/search", auth=(self._key, ""), timeout=20,
+                          params={"query": f"metadata['idempotency_key']:'{idempotency_key}'"})
+        except httpx.TimeoutException as e:
+            raise PaymentTimeout(str(e)) from e
+        r.raise_for_status()
+        hits = [d for d in r.json().get("data", []) if d.get("status") == "succeeded"]
+        if not hits:
+            return None
+        d = hits[0]
+        return Charge(d["id"], d["amount"], d["currency"].upper(), idempotency_key, d.get("metadata", {}))
+
 
 @dataclass
 class SpendPolicy:
@@ -101,7 +141,9 @@ Authorization = Literal["mandate", "exact_quote"]
 
 @dataclass
 class ExecutionResult:
-    status: Literal["paid", "blocked", "failed", "needs_reverify"]
+    # paid: confirmed. blocked / needs_reverify / failed: confirmed nothing was charged by this call.
+    # unresolved: a charge may exist but is not confirmed; never report it as either until reconciled.
+    status: Literal["paid", "blocked", "failed", "needs_reverify", "unresolved"]
     reason: str
     payment_id: str | None = None
     amount_cents: int = 0
@@ -170,16 +212,50 @@ class PaymentExecutor:
         return self._pay(mandate, market, approval.cart_id, approval.quote_digest, "exact_quote",
                          "quote changed after the user approved it")
 
-    def _pay(self, mandate: SignedMandate, market: Marketplace, cart_id: str, digest: str,
-             authorization: Authorization, reverify_reason: str) -> ExecutionResult:
-        # TOCTOU guard: re-quote right before paying.
-        fresh = market.store_for_cart(cart_id).quote(cart_id)
-        if fresh.digest() != digest:
-            return ExecutionResult("needs_reverify", reverify_reason)
+    def reconcile(self, mandate: SignedMandate) -> ExecutionResult | None:
+        """Settle an earlier attempt under this mandate. Returns the paid or still-unresolved result, or None
+        when no charge exists (never attempted, or the gateway confirmed the attempt did not go through)."""
         prior = self._store.payment_for_mandate(mandate.mandate_id)
         if prior:  # duplicate submission: return the original, never charge twice
             return ExecutionResult("paid", "already paid (idempotent replay)", prior["payment_id"],
                                    prior["amount_cents"], prior["authorization"])
+        intent = self._store.intent_for_mandate(mandate.mandate_id)
+        if intent is None or intent["status"] != "pending":
+            return None
+        try:
+            ch = self._gw.find(intent["idem_key"])
+        except Exception as e:  # noqa: BLE001 - any lookup failure leaves the outcome unknown
+            return ExecutionResult("unresolved", f"earlier payment attempt still unconfirmed: {e}",
+                                   amount_cents=intent["amount_cents"])
+        if ch is None:
+            age = self._clock() - datetime.fromisoformat(intent["ts"])
+            if age < self._gw.absence_confirmed_after:
+                return ExecutionResult("unresolved", "earlier charge not found yet; the gateway may still be "
+                                       "indexing it", amount_cents=intent["amount_cents"])
+            self._store.settle_intent(mandate.mandate_id, "not_paid")
+            return None
+        return self._confirm(mandate, ch.payment_id, ch.amount_cents, intent["idem_key"], intent["authorization"],
+                             "earlier charge confirmed by the gateway")
+
+    def _confirm(self, mandate: SignedMandate, payment_id: str, amount: int, idem: str,
+                 authorization: Authorization, reason: str) -> ExecutionResult:
+        try:
+            self._store.record_payment(mandate.mandate_id, mandate.user_id, amount, payment_id, idem, authorization)
+            self._store.settle_intent(mandate.mandate_id, "paid")
+        except Exception as e:  # noqa: BLE001 - the money moved; only the local record is missing
+            return ExecutionResult("unresolved", f"charged but not recorded locally: {e}", payment_id, amount)
+        return ExecutionResult("paid", reason, payment_id, amount, authorization)
+
+    def _pay(self, mandate: SignedMandate, market: Marketplace, cart_id: str, digest: str,
+             authorization: Authorization, reverify_reason: str) -> ExecutionResult:
+        # Settle any earlier attempt under this mandate first, whatever the current quote says.
+        earlier = self.reconcile(mandate)
+        if earlier is not None:  # paid already, or an earlier charge is still unconfirmed
+            return earlier
+        # TOCTOU guard: re-quote right before paying.
+        fresh = market.store_for_cart(cart_id).quote(cart_id)
+        if fresh.digest() != digest:
+            return ExecutionResult("needs_reverify", reverify_reason)
         spent, count = self._store.spend_last_24h(mandate.user_id)
         if spent + fresh.total_cents > self._policy.daily_limit_cents:
             return ExecutionResult("blocked", "daily spend limit")
@@ -190,23 +266,23 @@ class PaymentExecutor:
     def _charge(self, mandate: SignedMandate, amount: int, merchant: str, digest: str,
                 authorization: Authorization) -> ExecutionResult:
         idem = hashlib.sha256(f"{mandate.mandate_id}:{digest}".encode()).hexdigest()[:32]
+        self._store.open_intent(mandate.mandate_id, mandate.user_id, idem, digest, amount, authorization)
         last_err = ""
         for _ in range(self._policy.max_retries):
             try:
                 ch = self._gw.charge(amount, mandate.currency, idem,
                                      {"mandate_id": mandate.mandate_id, "merchant": merchant})
-                self._store.record_payment(mandate.mandate_id, mandate.user_id, amount, ch.payment_id, idem,
-                                           authorization)
-                return ExecutionResult("paid", "ok", ch.payment_id, amount, authorization)
             except PaymentTimeout as e:
                 last_err = str(e)
                 continue
-        return ExecutionResult("failed", f"payment timed out after retries: {last_err}")
+            return self._confirm(mandate, ch.payment_id, amount, idem, authorization, "ok")
+        return ExecutionResult("unresolved", f"no confirmation after {self._policy.max_retries} attempts: {last_err}",
+                               amount_cents=amount)
 
 
 def _trace_result(sp, r: ExecutionResult) -> None:
     tracing.set_attrs(sp, **{"cg.executor.status": r.status, "cg.executor.reason": r.reason,
                              "cg.payment_id": r.payment_id, "cg.amount_usd": r.amount_cents / 100,
                              "output.value": f"{r.status}: {r.reason}"})
-    if r.status in ("blocked", "failed"):
+    if r.status in ("blocked", "failed", "unresolved"):
         tracing.mark_error(sp, r.reason)

@@ -235,7 +235,7 @@
         <table class="lines"><tbody>${t.acceptable.map((a) => `<tr><td>${esc(a.id)} · ${esc(a.title)} <span class="muted">· ${esc(a.merchant)}</span></td><td>${money(a.est_total)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="panel" style="padding:12px;background:#fafbfb">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
-          <label class="field"><span>System</span><select class="input" id="tryVar">${(CG.config.variants || []).filter((v) => kind !== "fault" || !id.startsWith("crash") || v === "guard")
+          <label class="field"><span>System</span><select class="input" id="tryVar">${(CG.config.variants || []).filter((v) => kind !== "fault" || !["crash", "lost_response_quote_change", "lost_response_unreachable"].some((f) => id.startsWith(f + "-")) || v === "guard")
             .map((v) => `<option value="${v}" ${v === "guard" ? "selected" : ""}>${esc(VARIANT_NAME[v] || v)}</option>`).join("")}</select></label>
           <label class="field"><span>Agent</span><select class="input" id="tryAgent">${CG.config.agents.map((a) => `<option>${esc(a)}</option>`).join("")}</select></label>
           <button class="btn" id="tryBtn">Run this case</button>
