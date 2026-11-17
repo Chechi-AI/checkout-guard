@@ -95,6 +95,20 @@ Set token prices in `agent/llm.py:PRICES` for your account before you read the c
 510 agent episodes (about 260 for the primary `--variants unguarded,guard` comparison), so try `--limit` first and check the API budget. A `--limit` slice keeps every attack
 category; `summary.md` and `meta.json` list the coverage it actually had.
 
+### Bounded pilot and formal plan
+
+Issue #8's [pilot report](docs/evaluation/pilot-08.md) preserves nine completed real-course-model episodes
+and one budget-interrupted episode (40 requests total), including an offline scoring correction.
+The [formal synthetic evaluation plan](docs/evaluation/formal-plan-09.md) freezes populations and acceptance
+criteria for #9; formal runs still require separate budget authorization.
+
+For a small explicit slice, repeat `--episode-id <case-id>` on `python -m eval.run`; variants run adjacent
+for each selected case. `--max-api-requests N` enforces a shared HTTP-attempt cap for OpenAI-compatible
+models and disables retries/redirects. A stopped run returns a nonzero exit status, preserves completed
+records, and lists any interrupted episode in `meta.json`. Planned coverage is not completed coverage.
+`python -m eval.rescore <source-directory> <new-output-directory>` reannotates saved outcomes offline
+without changing original observations or making model calls.
+
 ### Stripe test mode
 
 `export STRIPE_SECRET_KEY=sk_test_...` makes the server use real Stripe PaymentIntents with
@@ -256,7 +270,7 @@ human expert 82.1 / 59.6.
 | Agent, verifier, executor, state machine, approval UI (W4–5) | Done |
 | Tracing | Done: OpenTelemetry spans, Langfuse/OTLP export, replay of `episodes.jsonl` |
 | WebShop subset | Done: loader, reward, BM25 store, runner. Data must be downloaded locally (`fetch_webshop.sh`) |
-| Real-LLM evaluation runs | **Not yet run**: needs an API key and budget |
+| Real-LLM evaluation runs | Bounded pilot recorded (#8): 9/10 episodes, 40 requests; formal evaluation (#9) not yet run |
 | LangGraph | Not used. Custom orchestrator (the proposal allows either). |
 
 ## Security notes

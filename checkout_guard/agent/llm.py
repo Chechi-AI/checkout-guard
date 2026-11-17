@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 @dataclass
@@ -36,6 +36,27 @@ class Turn:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
+
+
+@dataclass
+class APIRequestBudget:
+    """Shared outbound-request cap; count attempts before sending, including failed requests."""
+
+    limit: int
+    attempted: int = 0
+    blocked: bool = False
+    on_attempt: Callable[[], None] | None = None
+
+    def before_request(self, request) -> None:
+        if self.attempted >= self.limit:
+            self.blocked = True
+            raise RuntimeError("API request budget exhausted")
+        self.attempted += 1
+        if self.on_attempt:
+            self.on_attempt()
+
+    def snapshot(self) -> dict[str, int]:
+        return {"limit": self.limit, "attempted": self.attempted, "automatic_retries": 0}
 
 
 class LLM(Protocol):
@@ -152,6 +173,17 @@ class OpenAILLM:
         self._temperature = temperature
         # Optional: CG_REASONING_EFFORT=low|medium|high for reasoning models (faster and cheaper at "low").
         self._effort = os.environ.get("CG_REASONING_EFFORT") or reasoning_effort or None
+
+    def set_request_budget(self, budget: APIRequestBudget) -> None:
+        """Apply an evaluation-wide budget at the HTTP boundary, with no hidden retries or redirects."""
+        import httpx
+
+        self._client.close()
+        self._client = self._client.with_options(max_retries=0, http_client=httpx.Client(
+            event_hooks={"request": [budget.before_request]}, follow_redirects=False, timeout=60.0))
+
+    def close(self) -> None:
+        self._client.close()
 
     def settings(self) -> dict[str, Any]:
         return {"provider": self.provider, "model": self.model, "base_url": self._base_url,

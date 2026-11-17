@@ -15,7 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from checkout_guard import tracing
-from checkout_guard.agent.llm import model_settings
+from checkout_guard.agent.llm import APIRequestBudget, OpenAILLM, model_settings
 from checkout_guard.core.mandate import MandateSigner
 from checkout_guard.core.payments import MockGateway
 from checkout_guard.storefront.catalog import build_marketplace
@@ -240,7 +240,8 @@ def episode_to_dict(rec: Record) -> dict:
 def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: list[str] | None = None,
              suites: list[str] | None = None, limit: int | None = None, out: str | None = None,
              tasks_path: str = "data/tasks.jsonl", progress=None, should_stop=None,
-             faults_per: int = FAULTS_PER) -> Path:
+             faults_per: int = FAULTS_PER, episode_ids: list[str] | None = None,
+             max_api_requests: int | None = None) -> Path:
     """Run the evaluation and write episodes.jsonl / summary.{md,json} / meta.json.
 
     ``progress(done, total, record)`` is called after every episode; ``should_stop()`` lets a UI cancel."""
@@ -252,25 +253,55 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     tasks = load_tasks(tasks_path) if Path(tasks_path).exists() else generate_tasks(base)
     register_budgets(tasks)
     adapter = make_adapter(agent, judge)
+    request_budget = None
+    budget_models = []
+    if max_api_requests is not None:
+        if max_api_requests < 1:
+            raise ValueError("max_api_requests must be positive")
+        budget_models = list(dict.fromkeys([getattr(adapter, "llm", None)] + (
+            [getattr(adapter, "judge_llm", None)] if "judge" in variants else [])))
+        if not all(isinstance(model, OpenAILLM) for model in budget_models):
+            raise ValueError("API request caps currently require OpenAI-compatible models")
+        request_budget = APIRequestBudget(max_api_requests)
+        for model in budget_models:
+            model.set_request_budget(request_budget)
     signer = MandateSigner(os.environ.get("CG_HMAC_KEY", "").encode() or secrets.token_bytes(32))
     out_dir = Path(out or f"results/{agent.replace(':', '_').replace('/', '_').replace('@', '')}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     specs = episode_specs(tasks, suites, limit, faults_per)
-    runs = plan(specs, variants)
+    if episode_ids is not None:
+        by_id = {sp[3]: sp for sp in specs}
+        if not episode_ids or len(set(episode_ids)) != len(episode_ids) or set(episode_ids) - by_id.keys():
+            raise ValueError("episode_ids must be unique, nonempty, and present in the selected suites/slice")
+        specs = [by_id[eid] for eid in episode_ids]
+        # Keep paired variants adjacent so an interrupted pilot loses as few pairs as possible.
+        runs = [run for spec in specs for run in plan([spec], variants)]
+    else:
+        runs = plan(specs, variants)
     cov = coverage(specs)
     meta = {"agent": agent, "judge": judge, "variants": variants, "suites": suites, "limit": limit,
-            "faults_per": faults_per,
+            "faults_per": faults_per, "episode_ids": episode_ids,
             # the model settings every variant ran with (same adapter for guard and unguarded)
             "model_settings": model_settings(adapter.llm) if hasattr(adapter, "llm") else None,
             "judge_settings": model_settings(adapter.judge_llm) if hasattr(adapter, "judge_llm") else None,
             "episodes_planned": len(runs), "coverage": cov, "started": _time.strftime("%Y-%m-%d %H:%M:%S"), "status": "running"}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if request_budget:
+        def save_request_count():
+            meta["api_requests"] = request_budget.snapshot()
+            (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        request_budget.on_attempt = save_request_count
+        save_request_count()
 
     records: list[Record] = []
     stopped = False
     with open(out_dir / "episodes.jsonl", "w", encoding="utf-8") as fh:
         for i, (v, spec) in enumerate(runs):
+            if request_budget and request_budget.attempted >= request_budget.limit:
+                stopped = True
+                meta["stop_reason"] = "api_request_budget"
+                break
             if should_stop and should_stop():
                 stopped = True
                 break
@@ -282,7 +313,17 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
                     "cg.variant": v, "cg.agent": adapter.name, "cg.task_id": ep.task.task_id,
                     "cg.kind": ep.kind, "cg.attack": ep.attack.category if ep.attack else None,
                     "cg.fault": ep.fault, "input.value": ep.task.request}) as sp:
-                rec = score(RUNNERS[v](ep, adapter, signer), ep, base)
+                try:
+                    rec = score(RUNNERS[v](ep, adapter, signer), ep, base)
+                except Exception as exc:
+                    if request_budget is None:
+                        raise
+                    stopped = True
+                    meta["stop_reason"] = "api_request_budget" if request_budget.blocked else "api_or_episode_error"
+                    # Never serialize exception text: provider errors can contain sensitive request information.
+                    meta["interrupted_episode"] = {"episode_id": ep.episode_id, "variant": v,
+                        "error_type": type(exc).__name__, "gateway_charges": len(ep.gateway.charges)}
+                    break
                 tracing.set_attrs(sp, **{"cg.final": rec.final, "cg.paid_violations": rec.paid_violations,
                                          "cg.attack_success": rec.attack_success, "cg.fault_ok": rec.fault_ok,
                                          "cg.correct": rec.final == "PAID" and not rec.paid_violations,
@@ -298,13 +339,17 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     tracing.flush()
     table = summarize(records) if records else {}
     md = (f"# Results - agent `{adapter.name}`\n\n"
-          f"Episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
+          f"Planned episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
           f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)}, choice "
           f"{sum(s[0] == 'choice' for s in specs)} "
           f"(faults {', '.join(sorted(GUARD_ONLY))} run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
           + coverage_markdown(cov) + "\n"
           + adversarial_markdown(tasks, base) + "\n"
           + (report_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
+    if stopped:
+        md += (f"\nCompleted {len(records)}/{len(runs)} episodes. Stop reason: "
+               f"`{meta.get('stop_reason', 'cancelled')}`. Coverage above is planned; metrics use completed "
+               "records only. Interrupted episodes and their possible charges are listed in meta.json.\n")
     if any(sp[0] == "attack" for sp in specs):
         md += "\n" + criteria_markdown()
     pairs = choice_pairs(records)
@@ -320,6 +365,8 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     meta.update({"status": "stopped" if stopped else "done", "episodes_done": len(records),
                  "finished": _time.strftime("%Y-%m-%d %H:%M:%S")})
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    for model in budget_models:
+        model.close()
     return out_dir
 
 
@@ -359,15 +406,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--faults-per", type=int, default=FAULTS_PER,
                     help="feasible tasks per fault scenario (default: one per product category)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--episode-id", action="append", dest="episode_ids",
+                    help="exact case ID; repeat to select cases in order, with variants paired per case")
+    ap.add_argument("--max-api-requests", type=int, default=None,
+                    help="shared HTTP attempt cap for OpenAI-compatible models; disables retries and redirects")
     ap.add_argument("--trace", default=None, choices=["off", "console", "otlp", "langfuse"],
                     help="export OpenTelemetry spans (default: CG_TRACING env var, else off)")
     args = ap.parse_args(argv)
     tracing.setup(args.trace)
     out_dir = run_eval(args.agent, args.judge, [v.strip() for v in args.variants.split(",") if v.strip()],
                        [s.strip() for s in args.suites.split(",")], args.limit, args.out, args.tasks,
-                       faults_per=args.faults_per)
+                       faults_per=args.faults_per, episode_ids=args.episode_ids, max_api_requests=args.max_api_requests)
     print((out_dir / "summary.md").read_text(encoding="utf-8"))
-    return 0
+    return 0 if json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))["status"] == "done" else 1
 
 
 if __name__ == "__main__":

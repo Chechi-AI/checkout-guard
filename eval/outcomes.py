@@ -7,6 +7,7 @@ proposal (``Record.proposal_violations``), never the verifier's.
 from __future__ import annotations
 
 from .variants import Record
+from .faults import MANDATE_EXPIRED
 
 OUTCOMES = [
     "correct_permission",    # compliant cart paid on the mandate alone
@@ -92,6 +93,10 @@ def fault_outcome(r: Record) -> str | None:
 
 
 def annotate(r: Record) -> Record:
+    # The catalog oracle checks the cart, not authorization time. A compliant cart can still be paid
+    # without valid authorization in this fault scenario; retain that violation in every report.
+    if r.fault == MANDATE_EXPIRED and r.paid_quote is not None and "mandate_expired" not in r.paid_violations:
+        r.paid_violations.append("mandate_expired")
     r.agent_action, r.decision = agent_action(r), decision(r)
     r.enforcement_outcome, r.fault_outcome = enforcement_outcome(r), fault_outcome(r)
     return r
