@@ -47,6 +47,11 @@ violating/duplicate/unreported payment failures despite good utility, wrong-mode
 records, and refusal to overwrite evidence. Test fixtures use hand-set outcomes and are not model findings.
 Changed Python code compiles; no type checker is configured.
 
+Validation after review: **351 passed in 18.68s** (`python -m pytest -q`), including 11 focused formal-report
+tests. Standards review against `5f5ba31` found no documented breach or correctness defect, with one
+nonblocking suggestion to separate calculations from report rendering. Spec review found no actionable
+mismatch within the offline-only scope. No new API calls were made during implementation or review.
+
 After explicit API-request authorization, run the existing frozen command into a new directory. Preserve
 any budget stop or error without rerunning silently. Then publish the raw artifacts, full outcome tables,
 paired-choice results, the offline assessment, and a human-readable categorized analysis with concrete
