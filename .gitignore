@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+results/*/episodes.jsonl
+*.db
+.env
+data/webshop/*.json
+results/webshop_*/episodes.jsonl
+.cg_settings.json

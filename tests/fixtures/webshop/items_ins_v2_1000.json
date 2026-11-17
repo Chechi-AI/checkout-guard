@@ -1,0 +1,41 @@
+{
+ "B000SHIRT1": {
+  "attributes": [
+   "long sleeve",
+   "machine wash",
+   "cotton"
+  ]
+ },
+ "B000SHIRT2": {
+  "attributes": [
+   "short sleeve",
+   "slim fit",
+   "hand wash"
+  ]
+ },
+ "B000SERUM1": {
+  "attributes": [
+   "paraben free",
+   "dark spots",
+   "hyaluronic acid"
+  ]
+ },
+ "B000SERUM2": {
+  "attributes": [
+   "anti aging"
+  ]
+ },
+ "B000LAMP01": {
+  "attributes": [
+   "dimmable",
+   "usb charging"
+  ]
+ },
+ "B000LAMP02": {},
+ "B000SNACK1": {
+  "attributes": [
+   "gluten free",
+   "non gmo"
+  ]
+ }
+}

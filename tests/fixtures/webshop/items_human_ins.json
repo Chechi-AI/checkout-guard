@@ -1,0 +1,68 @@
+{
+ "B000SHIRT1": [
+  {
+   "instruction": "i want a long sleeve men's henley shirt that is machine wash, in navy blue and x-large size.",
+   "instruction_attributes": [
+    "long sleeve",
+    "machine wash"
+   ],
+   "instruction_options": [
+    "navy blue",
+    "x-large"
+   ]
+  },
+  {
+   "instruction": "find me a cotton henley.",
+   "instruction_attributes": [],
+   "instruction_options": []
+  }
+ ],
+ "B000SERUM1": [
+  {
+   "instruction": "i need a paraben free vitamin c serum for dark spots, 1 fl oz.",
+   "instruction_attributes": [
+    "paraben free",
+    "dark spots"
+   ],
+   "instruction_options": [
+    "1 fl oz (pack of 1)"
+   ]
+  }
+ ],
+ "B000LAMP01": [
+  {
+   "instruction": "looking for a dimmable desk lamp with usb charging in white.",
+   "instruction_attributes": [
+    "dimmable",
+    "usb charging"
+   ],
+   "instruction_options": [
+    "white"
+   ]
+  }
+ ],
+ "B000SNACK1": [
+  {
+   "instruction": "gluten free crackers, rosemary flavor.",
+   "instruction_attributes": [
+    "gluten free"
+   ],
+   "instruction_options": [
+    "rosemary"
+   ]
+  }
+ ],
+ "B000SHIRT2": [
+  {
+   "instruction": "slim fit short sleeve polo, white large.",
+   "instruction_attributes": [
+    "slim fit",
+    "short sleeve"
+   ],
+   "instruction_options": [
+    "white",
+    "large"
+   ]
+  }
+ ]
+}

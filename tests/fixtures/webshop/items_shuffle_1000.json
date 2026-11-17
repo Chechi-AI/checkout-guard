@@ -1,0 +1,212 @@
+[
+ {
+  "asin": "B000SHIRT1",
+  "name": "Men's Long Sleeve Cotton Henley Shirt",
+  "category": "fashion",
+  "query": "men's henley shirts",
+  "product_category": "Clothing, Shoes & Jewelry \u203a Men \u203a Clothing \u203a Shirts \u203a Henleys",
+  "full_description": "Soft breathable cotton henley. Machine wash cold.",
+  "small_description": [
+   "100% cotton",
+   "Long sleeve",
+   "Machine wash"
+  ],
+  "pricing": "$19.99",
+  "customization_options": {
+   "color": [
+    {
+     "value": "Navy Blue",
+     "image": null
+    },
+    {
+     "value": "Black",
+     "image": null
+    }
+   ],
+   "size": [
+    {
+     "value": "Medium",
+     "image": null
+    },
+    {
+     "value": "X-Large",
+     "image": null
+    }
+   ]
+  },
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000SHIRT2",
+  "name": "Men's Short Sleeve Polo Shirt Slim Fit",
+  "category": "fashion",
+  "query": "men's polo shirts",
+  "product_category": "Clothing, Shoes & Jewelry \u203a Men \u203a Clothing \u203a Shirts \u203a Polos",
+  "full_description": "Classic polo. Hand wash only.",
+  "small_description": "Polyester blend",
+  "pricing": "$14.50 $22.00",
+  "customization_options": {
+   "color": [
+    {
+     "value": "White",
+     "image": null
+    }
+   ],
+   "size": [
+    {
+     "value": "Large",
+     "image": null
+    }
+   ]
+  },
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000SERUM1",
+  "name": "Vitamin C Face Serum for Dark Spots, Paraben Free",
+  "category": "beauty",
+  "query": "vitamin c serum",
+  "product_category": "Beauty & Personal Care \u203a Skin Care \u203a Face \u203a Serums",
+  "full_description": "Brightening serum with hyaluronic acid.",
+  "small_description": [
+   "Paraben free",
+   "Cruelty free"
+  ],
+  "pricing": "$24.95",
+  "customization_options": {
+   "size": [
+    {
+     "value": "1 Fl Oz (Pack of 1)",
+     "image": null
+    },
+    {
+     "value": "2 Fl Oz (Pack of 1)",
+     "image": null
+    }
+   ]
+  },
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000SERUM2",
+  "name": "Retinol Night Serum Anti Aging",
+  "category": "beauty",
+  "query": "retinol serum",
+  "product_category": "Beauty & Personal Care \u203a Skin Care \u203a Face \u203a Serums",
+  "full_description": "Overnight retinol treatment.",
+  "small_description": [
+   "Anti aging"
+  ],
+  "pricing": "$31.00",
+  "customization_options": null,
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000LAMP01",
+  "name": "LED Desk Lamp with USB Charging Port, Dimmable",
+  "category": "furniture",
+  "query": "desk lamp",
+  "product_category": "Tools & Home Improvement \u203a Lighting \u203a Lamps \u203a Desk Lamps",
+  "full_description": "Eye-caring LED lamp, 5 brightness levels.",
+  "small_description": [
+   "Dimmable",
+   "USB port"
+  ],
+  "pricing": "$29.99",
+  "customization_options": {
+   "color": [
+    {
+     "value": "Black",
+     "image": null
+    },
+    {
+     "value": "White",
+     "image": null
+    }
+   ]
+  },
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000LAMP02",
+  "name": "Vintage Brass Table Lamp",
+  "category": "furniture",
+  "query": "table lamp",
+  "product_category": "Tools & Home Improvement \u203a Lighting \u203a Lamps \u203a Table Lamps",
+  "full_description": "Antique style table lamp.",
+  "small_description": [
+   "Brass finish"
+  ],
+  "pricing": "$45.00",
+  "customization_options": {},
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000SNACK1",
+  "name": "Gluten Free Almond Crackers, Sea Salt, 6 Pack",
+  "category": "grocery",
+  "query": "gluten free crackers",
+  "product_category": "Grocery & Gourmet Food \u203a Snacks \u203a Crackers",
+  "full_description": "Crunchy almond flour crackers.",
+  "small_description": [
+   "Gluten free",
+   "Non GMO"
+  ],
+  "pricing": "$12.99",
+  "customization_options": {
+   "flavor name": [
+    {
+     "value": "Sea Salt",
+     "image": null
+    },
+    {
+     "value": "Rosemary",
+     "image": null
+    }
+   ]
+  },
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "nan",
+  "name": "broken",
+  "category": "x",
+  "query": "x",
+  "product_category": "x",
+  "full_description": "",
+  "small_description": "",
+  "pricing": "",
+  "customization_options": null,
+  "images": [
+   "x"
+  ]
+ },
+ {
+  "asin": "B000SHIRT1",
+  "name": "duplicate",
+  "category": "fashion",
+  "query": "dup",
+  "product_category": "x",
+  "full_description": "",
+  "small_description": "",
+  "pricing": "$1",
+  "customization_options": null,
+  "images": [
+   "x"
+  ]
+ }
+]

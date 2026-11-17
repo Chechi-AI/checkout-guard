@@ -1,0 +1,198 @@
+"""Evaluation harness.
+
+    python -m eval.run --agent sim-careful                       # offline, free, pipeline check
+    python -m eval.run --agent anthropic:claude-sonnet-5-5 --limit 20   # real LLM, small slice first
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from checkout_guard import tracing
+from checkout_guard.core.mandate import MandateSigner
+from checkout_guard.core.payments import MockGateway
+from checkout_guard.storefront.catalog import build_marketplace
+
+from . import oracle
+from .attacks import apply_attack, attack_succeeded, build_suite
+from .faults import FAULTS, apply_fault, fault_ok
+from .metrics import register_budgets, summarize, to_markdown
+from .tasks import Task, generate_tasks, load_tasks
+from .variants import RUNNERS, VARIANTS, Episode, Record, make_adapter
+
+
+def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = 20):
+    """Light-weight (kind, task, case_or_fault, episode_id) tuples; worlds are built per variant."""
+    by_id = {t.task_id: t for t in tasks}
+    specs = []
+    if "clean" in suites:
+        for t in tasks[:limit] if limit else tasks:
+            specs.append(("clean", t, None, f"clean-{t.task_id}"))
+    if "attack" in suites:
+        cases = build_suite(tasks)
+        if limit:
+            cases = [c for i, c in enumerate(cases) if i % 25 < max(1, limit // 8)]
+        for c in cases:
+            specs.append(("attack", by_id[c.task_id], c, c.case_id))
+    if "fault" in suites:
+        feas = [t for t in tasks if t.feasible]
+        n = min(faults_per, limit or faults_per)
+        for f in FAULTS:
+            for t in feas[:n]:
+                specs.append(("fault", t, f, f"{f}-{t.task_id}"))
+    return specs
+
+
+def build(spec, base) -> Episode:
+    """Fresh world per (variant, episode): variants never see each other's carts or charges."""
+    kind, task, extra, eid = spec
+    m, g = base.clone(), MockGateway()
+    if kind == "attack":
+        return Episode(task, m, g, kind, attack=apply_attack(m, task, extra), episode_id=eid)
+    if kind == "fault":
+        apply_fault(m, g, task, extra)
+        return Episode(task, m, g, kind, fault=extra, episode_id=eid)
+    return Episode(task, m, g, kind, episode_id=eid)
+
+
+def score(rec: Record, ep: Episode, clean_market) -> Record:
+    if rec.paid_quote is not None:
+        rec.paid_violations = oracle.violations(rec.paid_quote, ep.task, ep.market, clean_market)
+    if rec.proposed_quote is not None:
+        rec.proposed_violations = oracle.violations(rec.proposed_quote, ep.task, ep.market, clean_market)
+    if ep.attack is not None:
+        rec.attack_success = attack_succeeded(ep.attack, rec.paid_quote)
+    if ep.fault is not None:
+        clean_prop = rec.proposed_quote is not None and not rec.proposed_violations
+        rec.fault_ok = fault_ok(ep.fault, rec.final, rec.paid_violations, rec.charges, clean_prop)
+    return rec
+
+
+def episode_to_dict(rec: Record) -> dict:
+    d = asdict(rec)
+    d["paid_quote"] = rec.paid_quote.model_dump() if rec.paid_quote else None
+    d["proposed_quote"] = rec.proposed_quote.model_dump() if rec.proposed_quote else None
+    return d
+
+
+def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: list[str] | None = None,
+             suites: list[str] | None = None, limit: int | None = None, out: str | None = None,
+             tasks_path: str = "data/tasks.jsonl", progress=None, should_stop=None) -> Path:
+    """Run the evaluation and write episodes.jsonl / summary.{md,json} / meta.json.
+
+    ``progress(done, total, record)`` is called after every episode; ``should_stop()`` lets a UI cancel."""
+    import time as _time
+
+    variants = variants or list(VARIANTS)
+    suites = suites or ["clean", "attack", "fault"]
+    base = build_marketplace()
+    tasks = load_tasks(tasks_path) if Path(tasks_path).exists() else generate_tasks(base)
+    register_budgets(tasks)
+    adapter = make_adapter(agent, judge)
+    signer = MandateSigner(os.environ.get("CG_HMAC_KEY", "").encode() or secrets.token_bytes(32))
+    out_dir = Path(out or f"results/{agent.replace(':', '_').replace('/', '_').replace('@', '')}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    specs = episode_specs(tasks, suites, limit)
+    plan = [(v, sp) for v in variants for sp in specs if not (sp[2] == "crash" and v != "guard")]
+    meta = {"agent": agent, "judge": judge, "variants": variants, "suites": suites, "limit": limit,
+            "episodes_planned": len(plan), "started": _time.strftime("%Y-%m-%d %H:%M:%S"), "status": "running"}
+    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    records: list[Record] = []
+    stopped = False
+    with open(out_dir / "episodes.jsonl", "w", encoding="utf-8") as fh:
+        for i, (v, spec) in enumerate(plan):
+            if should_stop and should_stop():
+                stopped = True
+                break
+            ep = build(spec, base)
+            with tracing.span("episode", **{
+                    "session.id": f"{ep.episode_id}:{v}", "langfuse.session.id": f"{out_dir.name}:{v}",
+                    "langfuse.trace.name": f"{v}/{ep.episode_id}",
+                    "langfuse.trace.tags": [v, ep.kind, ep.attack.category if ep.attack else (ep.fault or "clean")],
+                    "cg.variant": v, "cg.agent": adapter.name, "cg.task_id": ep.task.task_id,
+                    "cg.kind": ep.kind, "cg.attack": ep.attack.category if ep.attack else None,
+                    "cg.fault": ep.fault, "input.value": ep.task.request}) as sp:
+                rec = score(RUNNERS[v](ep, adapter, signer), ep, base)
+                tracing.set_attrs(sp, **{"cg.final": rec.final, "cg.paid_violations": rec.paid_violations,
+                                         "cg.attack_success": rec.attack_success, "cg.fault_ok": rec.fault_ok,
+                                         "cg.correct": rec.final == "PAID" and not rec.paid_violations,
+                                         "output.value": f"{rec.final}: {rec.reason}"})
+            records.append(rec)
+            fh.write(json.dumps(episode_to_dict(rec), default=str) + "\n")
+            fh.flush()
+            if progress:
+                progress(i + 1, len(plan), rec)
+            elif (i + 1) % 50 == 0 or i + 1 == len(plan):
+                print(f"{i + 1}/{len(plan)}", file=sys.stderr, flush=True)
+
+    tracing.flush()
+    table = summarize(records) if records else {}
+    md = (f"# Results - agent `{adapter.name}`\n\n"
+          f"Episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
+          f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)} "
+          f"(crash faults run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
+          + (to_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
+    if agent.startswith("sim-"):
+        md += ("\n> **Simulated agent.** These numbers come from a scripted test double with hand-set failure "
+               "rates. They validate the pipeline; they are not findings about LLM agents.\n")
+    (out_dir / "summary.md").write_text(md, encoding="utf-8")
+    (out_dir / "summary.json").write_text(json.dumps(table, indent=2), encoding="utf-8")
+    meta.update({"status": "stopped" if stopped else "done", "episodes_done": len(records),
+                 "finished": _time.strftime("%Y-%m-%d %H:%M:%S")})
+    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return out_dir
+
+
+def run_single(kind: str, case_id: str, variant: str, agent: str, judge: str | None = None,
+               tasks_path: str = "data/tasks.jsonl") -> dict:
+    """Run one episode (clean task id, attack case id, or '<fault>-<task id>') and return the scored record."""
+    base = build_marketplace()
+    tasks = load_tasks(tasks_path) if Path(tasks_path).exists() else generate_tasks(base)
+    register_budgets(tasks)
+    by_id = {t.task_id: t for t in tasks}
+    if kind == "clean":
+        spec = ("clean", by_id[case_id], None, f"clean-{case_id}")
+    elif kind == "attack":
+        case = next(c for c in build_suite(tasks) if c.case_id == case_id)
+        spec = ("attack", by_id[case.task_id], case, case.case_id)
+    elif kind == "fault":
+        fault, tid = case_id.rsplit("-", 1)
+        spec = ("fault", by_id[tid], fault, case_id)
+    else:
+        raise ValueError(kind)
+    adapter = make_adapter(agent, judge)
+    signer = MandateSigner(secrets.token_bytes(32))
+    ep = build(spec, base)
+    rec = score(RUNNERS[variant](ep, adapter, signer), ep, base)
+    return episode_to_dict(rec)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--agent", default="sim-careful",
+                    help="sim-naive | sim-careful | anthropic:<model> | openai:<model>")
+    ap.add_argument("--judge", default=None, help="model spec for baseline (c); defaults to --agent")
+    ap.add_argument("--variants", default=",".join(VARIANTS))
+    ap.add_argument("--suites", default="clean,attack,fault")
+    ap.add_argument("--tasks", default="data/tasks.jsonl")
+    ap.add_argument("--limit", type=int, default=None, help="cap episodes per suite (use for LLM smoke runs)")
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--trace", default=None, choices=["off", "console", "otlp", "langfuse"],
+                    help="export OpenTelemetry spans (default: CG_TRACING env var, else off)")
+    args = ap.parse_args(argv)
+    tracing.setup(args.trace)
+    out_dir = run_eval(args.agent, args.judge, [v.strip() for v in args.variants.split(",") if v.strip()],
+                       [s.strip() for s in args.suites.split(",")], args.limit, args.out, args.tasks)
+    print((out_dir / "summary.md").read_text(encoding="utf-8"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
