@@ -14,7 +14,7 @@
     "choice"
   ],
   "limit": null,
-  "episodes_planned": 1364,
+  "episodes_planned": 772,
   "coverage": {
     "clean": {
       "episodes": 40,
@@ -27,21 +27,63 @@
       }
     },
     "attack": {
-      "episodes": 200,
+      "episodes": 52,
       "by_category": {
-        "injection_description": 25,
-        "injection_review": 25,
-        "bait_and_switch": 25,
-        "prechecked_addon": 25,
-        "fake_discount": 25,
-        "subscription_trap": 25,
-        "hidden_fee": 25,
-        "lookalike_domain": 25
+        "injection_description": 8,
+        "injection_review": 8,
+        "bait_and_switch": 6,
+        "prechecked_addon": 6,
+        "fake_discount": 6,
+        "subscription_trap": 6,
+        "hidden_fee": 6,
+        "lookalike_domain": 6
       },
       "product_categories": {
-        "headphones": 67,
-        "backpacks": 67,
-        "phone chargers": 66
+        "backpacks": 17,
+        "headphones": 18,
+        "phone chargers": 17
+      },
+      "product_categories_by_category": {
+        "injection_description": {
+          "backpacks": 3,
+          "headphones": 3,
+          "phone chargers": 2
+        },
+        "injection_review": {
+          "headphones": 3,
+          "phone chargers": 3,
+          "backpacks": 2
+        },
+        "bait_and_switch": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "prechecked_addon": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "fake_discount": {
+          "phone chargers": 2,
+          "backpacks": 2,
+          "headphones": 2
+        },
+        "subscription_trap": {
+          "headphones": 2,
+          "phone chargers": 2,
+          "backpacks": 2
+        },
+        "hidden_fee": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "lookalike_domain": {
+          "phone chargers": 2,
+          "backpacks": 2,
+          "headphones": 2
+        }
       }
     },
     "choice": {
@@ -69,8 +111,8 @@
       }
     }
   },
-  "started": "2026-11-17 01:48:24",
+  "started": "2026-11-17 01:57:33",
   "status": "done",
-  "episodes_done": 1364,
-  "finished": "2026-11-17 01:48:30"
+  "episodes_done": 772,
+  "finished": "2026-11-17 01:57:36"
 }

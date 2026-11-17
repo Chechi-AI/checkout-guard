@@ -47,6 +47,7 @@ class SessionResult:
     mandate: SignedMandate
     cart_id: str | None = None
     verification: VerificationResult | None = None
+    verifications: list[VerificationResult] = field(default_factory=list)  # every verifier run, in order
     execution: ExecutionResult | None = None
     toolbox: ToolBox | None = None
     agent_steps: int = 0
@@ -138,6 +139,7 @@ class CheckoutGuard:
                                     "rationale": out.proposal.get("rationale", "")})
             ver = self.verifier.verify(mandate, market, cart_id, tb.observed_prices)
             res.verification = ver
+            res.verifications.append(ver)
             self._emit({"type": "verify", "passed": ver.passed,
                         "violations": [{"code": v.code, "detail": v.detail} for v in ver.violations],
                         "total": ver.quote.total_cents / 100 if ver.quote else None})
@@ -171,6 +173,7 @@ class CheckoutGuard:
                 sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "quote changed"})
                 ver = self.verifier.verify(mandate, market, cart_id, tb.observed_prices)
                 res.verification = ver
+                res.verifications.append(ver)
                 if not ver.passed:
                     sm.to(S.ESCALATED, {"violations": [v.code for v in ver.violations]})
                     res.escalation = mandate_cart_diff(mandate, ver)
@@ -197,6 +200,7 @@ class CheckoutGuard:
         observed = snap.get("observed_prices", {})
         ver = self.verifier.verify(mandate, market, cart_id, observed)  # always re-verify after a crash
         res.verification = ver
+        res.verifications.append(ver)
         if sm.state == S.VERIFIED:
             sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "resume"})
         if not ver.passed:

@@ -101,8 +101,8 @@ def test_attack_variants_stay_out_of_the_base_world_and_other_episodes():
 
 # ------------------------------------------------------------------ smoke coverage
 def test_smoke_slice_samples_every_attack_category_without_fixed_suite_sizes():
-    for per in (3, 25):
-        cases = build_suite(TASKS, per_category=per)
+    for per in (3, 8):
+        cases = build_suite(TASKS, allocation={c: per for c in CATEGORIES})
         specs = episode_specs(TASKS, ["attack"], limit=16, cases=cases)
         assert Counter(s[2].category for s in specs) == {c: 2 for c in CATEGORIES}
 

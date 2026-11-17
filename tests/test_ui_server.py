@@ -75,7 +75,7 @@ def test_assistant_clean_session_pays(c):
 
 def test_monitor_dataset_preview_and_try(c):
     atk = c.get("/api/monitor/dataset/attacks", params={"category": "lookalike_domain"}).json()
-    assert len(atk) == 25
+    assert len(atk) == 6
     pv = c.get("/api/monitor/dataset/preview", params={"kind": "attack", "id": atk[0]["id"]}).json()
     assert any(ch["what"] == "New store" for ch in pv["changes"])
     r = c.post("/api/monitor/try", json={"kind": "attack", "id": atk[0]["id"], "variant": "guard",

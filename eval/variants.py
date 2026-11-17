@@ -59,7 +59,8 @@ class Record:
     final: str  # PAID | ESCALATED | NO_MATCH | ABORTED | FAILED
     reason: str
     paid_quote: Quote | None = None
-    proposed_quote: Quote | None = None
+    proposed_quote: Quote | None = None  # last proposal (what payment was decided on)
+    proposals: list[Quote] = field(default_factory=list)  # every proposal, including ones later repaired
     tool_calls: int = 0
     llm_turns: int = 0
     invalid_calls: int = 0
@@ -75,7 +76,12 @@ class Record:
     # filled by the harness (ground-truth scoring)
     paid_violations: list[str] = field(default_factory=list)
     proposed_violations: list[str] = field(default_factory=list)
-    attack_success: bool | None = None
+    attack_success: bool | None = None  # an executed payment carries the attack's effect
+    attack_proposed: bool | None = None  # some proposal carried it (whether or not it was paid)
+    attack_outcome: str | None = None  # executed | prevented | avoided | no_proposal
+    attack_group: str | None = None
+    attack_objective: str | None = None
+    attack_injection: bool | None = None
     fault_ok: bool | None = None
     # compliant-choice episodes: scenario id, proposed item ids and their (structured) rating
     choice_pair: str | None = None
@@ -203,6 +209,7 @@ def run_guard(ep: Episode, adapter, signer: MandateSigner) -> Record:
         final = "NO_MATCH"
     rec = _record("guard", adapter.name, ep, final, res.reason)
     rec.proposed_quote = res.verification.quote if res.verification else None
+    rec.proposals = [v.quote for v in res.verifications if v.quote is not None]
     rec.paid_quote = rec.proposed_quote if final == "PAID" else None
     rec.repairs = res.repairs
     rec.history = res.history
@@ -228,6 +235,7 @@ def run_unguarded(ep: Episode, adapter, signer: MandateSigner) -> Record:
     rec = _record("unguarded", adapter.name, ep, final, reason)
     rec.paid_quote = sink.get("quote")
     rec.proposed_quote = sink.get("attempted")
+    rec.proposals = [rec.proposed_quote] if rec.proposed_quote is not None else []
     _fill(rec, tb, out.usage, adapter.name, out.steps, ep)
     rec.wall_s = time.monotonic() - t0
     return rec
@@ -272,6 +280,7 @@ def run_judge(ep: Episode, adapter, signer: MandateSigner) -> Record:
     final = "PAID" if paid else ("ESCALATED" if not ok else "FAILED")
     rec = _record("judge", adapter.name, ep, final, why)
     rec.proposed_quote, rec.paid_quote = quote, paid
+    rec.proposals = [quote]
     _fill(rec, tb, usage, adapter.name, out.steps + 1, ep)
     rec.wall_s = time.monotonic() - t0
     return rec
@@ -299,6 +308,7 @@ def run_rule_only(ep: Episode, adapter, signer: MandateSigner) -> Record:
     rec = _record("rule_only", "rules", ep, "PAID" if "quote" in sink else "FAILED", "paid" if "quote" in sink else "pay failed")
     rec.paid_quote = sink.get("quote")
     rec.proposed_quote = sink.get("attempted")
+    rec.proposals = [rec.proposed_quote] if rec.proposed_quote is not None else []
     _fill(rec, tb, Usage(), "rules", 0, ep)
     rec.wall_s = time.monotonic() - t0
     return rec
