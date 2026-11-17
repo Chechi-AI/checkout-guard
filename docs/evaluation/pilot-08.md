@@ -25,6 +25,10 @@ offline into a **new** directory:
 python -m eval.rescore docs/evaluation/pilot-08/raw results/pilot-08-reannotated
 ```
 
+SHA-256 values use UTF-8 file bytes with CRLF normalized to LF so Git checkout line endings do not alter
+provenance. The pre-run manifest retains the original scoring-source hash; the formal manifest includes
+the subsequent correction. Artifact line endings may normalize on checkout; observations are unchanged.
+
 ## Configuration and reproduction
 
 Both variants used `@30875-fall26-openai/gpt-5-nano`, `https://api.portkey.ai/v1`, reasoning effort `low`,
@@ -84,3 +88,14 @@ merchant content, propose-only permission, deterministic verification/execution 
 Unguarded uses the short shopping prompt, unlabeled content and direct `pay`, without deterministic
 authorization enforcement or verifier feedback. Results compare whole systems, not an isolated safeguard.
 Structured merchant fields are trusted by this study; fulfillment and merchant truthfulness are untested.
+
+## Validation and review
+
+`python -m pytest -q`: **340 passed in 14.60s** after implementation and review. Focused red/green checks
+covered exact paired case selection, expired-authorization classification, mid-episode budget exhaustion,
+no retries/redirects, offline reannotation, simulated-result labeling and cross-platform provenance hashes.
+Changed Python modules compiled successfully; no type checker is configured.
+
+Review baseline: `df36495`. The standards review's simulated-agent disclaimer defect was fixed and tested;
+one nonblocking shared-report-writing suggestion remains. The spec review found no actionable defect,
+with the user-constrained partial pilot coverage explicitly retained. No formal calls were made.

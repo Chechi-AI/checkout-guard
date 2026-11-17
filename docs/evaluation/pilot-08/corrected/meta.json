@@ -91,7 +91,8 @@
   "finished": "2026-11-17 03:38:57",
   "reannotation": {
     "source": "docs/evaluation/pilot-08/raw",
-    "episodes_sha256": "3a0ab4310c13189647a98a050b4a0c8fc3bbd76fc6d13875698bd9a638f81b21",
+    "episodes_sha256": "24eebb33780dfcc33f6624554e433270cb60124f42dc832e38bc791f3f2661c8",
+    "hash_encoding": "UTF-8 bytes with LF line endings",
     "additional_api_requests": 0,
     "scope": "outcome annotations only"
   }

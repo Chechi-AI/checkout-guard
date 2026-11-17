@@ -44,7 +44,7 @@
     "checkout_guard/storefront/store.py": "4d7571d4cb7e7c32d275578c8fa90ee71944efd79790cad969a01d62c37dea1f",
     "checkout_guard/tracing.py": "67b70ff1f5cad80bbbefa72ea37eac718e437f6b53dafc8f5f7cca689233c445",
     "checkout_guard/workflow.py": "5c9a4ac578ee5ced5355f1f7ac088767234280bb7331c0a341160f8411851d09",
-    "data/tasks.jsonl": "a3a7ce7d0c2b93deffe5ce178eb807896fc21416d2e51f1f8e34e12f063fccdc",
+    "data/tasks.jsonl": "b3e05200b05d362ffac4b56d4c26d77049023f492b54bd70f79bad70772f16d0",
     "eval/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "eval/adversarial.py": "bfc66fc971e14b49d518e3d1c1d4449f2acd2fe690a6e0707057dc4f2e46e95f",
     "eval/attacks.py": "b4ab4df28c5e7c4901b269401a77e6ea19762bd08bf5f634a7d17ad9e96a1ce9",
@@ -62,5 +62,6 @@
     "eval/webshop/run.py": "ffc19711343b7bb82155b18111215860f1fc3d8c4157fc28ba5d2308558b102a"
   },
   "utility_loss_criterion": null,
-  "criterion_status": "to be selected only after observing pilot"
+  "criterion_status": "to be selected only after observing pilot",
+  "hash_encoding": "UTF-8 bytes with LF line endings"
 }

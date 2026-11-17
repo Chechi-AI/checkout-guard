@@ -7,6 +7,7 @@ Version 1, frozen after the 2026-11-17 [pilot](pilot-08.md) and before any forma
 population and criteria. Any source, population, model, budget or criterion change requires a new dated
 plan version **before** running; retain this version and explain the change. Pilot and formal evidence must
 remain in separate directories. No WebShop, external benchmark, UI expansion, or new agent is included.
+Manifest SHA-256 values normalize CRLF to LF before hashing UTF-8 bytes.
 
 ## Populations and shared configuration
 

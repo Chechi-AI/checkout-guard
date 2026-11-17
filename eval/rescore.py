@@ -32,13 +32,17 @@ def rescore(source: Path, output: Path, tasks_path: str = "data/tasks.jsonl") ->
         records.append(annotate(Record(**data)))
     register_budgets(load_tasks(tasks_path))
     meta = json.loads((source / "meta.json").read_text(encoding="utf-8"))
-    meta["reannotation"] = {"source": source.as_posix(), "episodes_sha256": hashlib.sha256(raw).hexdigest(),
+    meta["reannotation"] = {"source": source.as_posix(),
+                            "episodes_sha256": hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(),
+                            "hash_encoding": "UTF-8 bytes with LF line endings",
                             "additional_api_requests": 0, "scope": "outcome annotations only"}
     table, pairs = summarize(records), choice_pairs(records)
-    md = ("# Pilot outcomes (offline reannotation)\n\n"
+    md = ("# Evaluation outcomes (offline reannotation)\n\n"
           f"Source status: **{meta['status']}**; completed {len(records)}/{meta['episodes_planned']} episodes. "
           "Metrics use completed records only. See meta.json for the interrupted episode and request budget.\n\n"
           + report_markdown(table, meta["variants"]) + "\n" + pairs_markdown(pairs))
+    if meta["agent"].startswith("sim-"):
+        md += "\n> **Simulated agent.** These results validate the pipeline; they are not findings about LLM agents.\n"
     output.mkdir(parents=True, exist_ok=False)
     for name, data in (("meta", meta), ("summary", table), ("choice_pairs", pairs)):
         (output / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

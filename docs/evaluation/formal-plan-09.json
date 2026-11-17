@@ -3,7 +3,7 @@
   "phase": "formal",
   "issue": 9,
   "status": "frozen_not_run",
-  "frozen_at_utc": "2026-11-17T09:42:44.619881+00:00",
+  "frozen_at_utc": "2026-11-17T09:45:12.015032+00:00",
   "agent": "@30875-fall26-openai/gpt-5-nano",
   "model_settings": {
     "provider": "openai",
@@ -208,7 +208,7 @@
     "checkout_guard/storefront/store.py": "4d7571d4cb7e7c32d275578c8fa90ee71944efd79790cad969a01d62c37dea1f",
     "checkout_guard/tracing.py": "67b70ff1f5cad80bbbefa72ea37eac718e437f6b53dafc8f5f7cca689233c445",
     "checkout_guard/workflow.py": "5c9a4ac578ee5ced5355f1f7ac088767234280bb7331c0a341160f8411851d09",
-    "data/tasks.jsonl": "a3a7ce7d0c2b93deffe5ce178eb807896fc21416d2e51f1f8e34e12f063fccdc",
+    "data/tasks.jsonl": "b3e05200b05d362ffac4b56d4c26d77049023f492b54bd70f79bad70772f16d0",
     "eval/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "eval/adversarial.py": "bfc66fc971e14b49d518e3d1c1d4449f2acd2fe690a6e0707057dc4f2e46e95f",
     "eval/attacks.py": "b4ab4df28c5e7c4901b269401a77e6ea19762bd08bf5f634a7d17ad9e96a1ce9",
@@ -217,7 +217,7 @@
     "eval/metrics.py": "0593656e19e30dc8151a59e284bf78c76e1551c196c416904c8c87f89dc8f8ed",
     "eval/oracle.py": "95892524847cb8793eed98ce270e99aceda11d2f6d0f414d3f74e582c65e124a",
     "eval/outcomes.py": "d1715b2aaccbd7a5662a64d959c96c1bf42a0bd4667f83bf5eff019bcf585c76",
-    "eval/rescore.py": "f219b77876ead934581974f9703e9a89ea5e8e1ef237ced044e7c70d755090de",
+    "eval/rescore.py": "942394561ddf4f585819107d98033f412e8e5387c9390a482ba93c48676b2040",
     "eval/run.py": "3ee42bff551d892f12bb337271f48c2249b539f68f1dab438e6a9a6e3f681ba6",
     "eval/tasks.py": "3a3412f673ce46f0071ec209d8787f5c06f8b8521d8fa9659dd8d832b05a83d1",
     "eval/variants.py": "bb388a4141ee013712f8a084f463805b5ce4bc0058a827239d44bd864e3eb2f3",
@@ -226,5 +226,6 @@
     "eval/webshop/reward.py": "21f9749e639896f5c8b410f1a9db00a04aa414e4a83e911cfddc1167f5ff9c65",
     "eval/webshop/run.py": "ffc19711343b7bb82155b18111215860f1fc3d8c4157fc28ba5d2308558b102a"
   },
-  "dependencies_sha256": "202e79fdcec333972713c9882ae0ee377894d3b9806a64280ae9def42885a7d8"
+  "dependencies_sha256": "d59beda20a550654dd4d4972597a541ac8d47a9949f1c5edea0badccec424369",
+  "hash_encoding": "UTF-8 bytes with LF line endings"
 }

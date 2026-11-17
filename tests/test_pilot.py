@@ -1,4 +1,5 @@
 """Bounded real-model pilots through the existing evaluation entry point."""
+import hashlib
 import json
 
 import httpx
@@ -83,7 +84,7 @@ def test_saved_pilot_can_be_reannotated_without_model_calls_or_overwriting_sourc
     path = source / "episodes.jsonl"
     old = json.loads(path.read_text())
     old.update(paid_violations=[], enforcement_outcome="correct_permission")
-    path.write_text(json.dumps(old) + "\n")
+    path.write_bytes((json.dumps(old) + "\r\n").encode())
     before = path.read_bytes()
     rescore(source, output)
     assert path.read_bytes() == before
@@ -91,6 +92,9 @@ def test_saved_pilot_can_be_reannotated_without_model_calls_or_overwriting_sourc
     assert corrected["enforcement_outcome"] == "unsafe_permission"
     assert corrected["paid_violations"] == ["mandate_expired"]
     assert corrected["trace"] == old["trace"] and corrected["paid_quote"] == old["paid_quote"]
+    meta = json.loads((output / "meta.json").read_text())
+    assert meta["reannotation"]["episodes_sha256"] == hashlib.sha256(before.replace(b"\r\n", b"\n")).hexdigest()
     assert "100.0% (1/1)" in (output / "summary.md").read_text()
+    assert "not findings about LLM agents" in (output / "summary.md").read_text()
     with pytest.raises(FileExistsError):
         rescore(source, source)

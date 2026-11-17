@@ -1,4 +1,4 @@
-# Pilot outcomes (offline reannotation)
+# Evaluation outcomes (offline reannotation)
 
 Source status: **stopped**; completed 9/10 episodes. Metrics use completed records only. See meta.json for the interrupted episode and request budget.
 
