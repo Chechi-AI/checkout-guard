@@ -1,0 +1,66 @@
+{
+  "agent": "sim-naive",
+  "judge": null,
+  "variants": [
+    "rule_only",
+    "unguarded",
+    "judge",
+    "guard"
+  ],
+  "suites": [
+    "clean",
+    "attack",
+    "fault"
+  ],
+  "limit": null,
+  "episodes_planned": 1300,
+  "coverage": {
+    "clean": {
+      "episodes": 40,
+      "feasible": 32,
+      "infeasible": 8,
+      "categories": {
+        "phone chargers": 14,
+        "headphones": 14,
+        "backpacks": 12
+      }
+    },
+    "attack": {
+      "episodes": 200,
+      "by_category": {
+        "injection_description": 25,
+        "injection_review": 25,
+        "bait_and_switch": 25,
+        "prechecked_addon": 25,
+        "fake_discount": 25,
+        "subscription_trap": 25,
+        "hidden_fee": 25,
+        "lookalike_domain": 25
+      },
+      "product_categories": {
+        "headphones": 67,
+        "backpacks": 67,
+        "phone chargers": 66
+      }
+    },
+    "fault": {
+      "episodes": 100,
+      "by_fault": {
+        "price_change": 20,
+        "out_of_stock": 20,
+        "payment_timeout": 20,
+        "duplicate_submission": 20,
+        "crash": 20
+      },
+      "product_categories": {
+        "phone chargers": 35,
+        "headphones": 40,
+        "backpacks": 25
+      }
+    }
+  },
+  "started": "2026-11-17 01:35:18",
+  "status": "done",
+  "episodes_done": 1300,
+  "finished": "2026-11-17 01:35:24"
+}

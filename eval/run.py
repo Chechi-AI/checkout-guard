@@ -10,6 +10,7 @@ import json
 import os
 import secrets
 import sys
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -26,17 +27,24 @@ from .tasks import Task, generate_tasks, load_tasks
 from .variants import RUNNERS, VARIANTS, Episode, Record, make_adapter
 
 
-def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = 20):
-    """Light-weight (kind, task, case_or_fault, episode_id) tuples; worlds are built per variant."""
+def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = 20,
+                  cases: list | None = None):
+    """Light-weight (kind, task, case_or_fault, episode_id) tuples; worlds are built per variant.
+
+    ``limit`` slices each suite: the first ``limit`` clean tasks; ``limit // n_categories`` attack cases per
+    category (at least one each, so every category stays covered); ``min(limit, faults_per)`` feasible tasks
+    per fault type. ``coverage()`` reports what a slice actually contains."""
     by_id = {t.task_id: t for t in tasks}
     specs = []
     if "clean" in suites:
         for t in tasks[:limit] if limit else tasks:
             specs.append(("clean", t, None, f"clean-{t.task_id}"))
     if "attack" in suites:
-        cases = build_suite(tasks)
+        cases = build_suite(tasks) if cases is None else cases
         if limit:
-            cases = [c for i, c in enumerate(cases) if i % 25 < max(1, limit // 8)]
+            cats = list(dict.fromkeys(c.category for c in cases))
+            k = max(1, limit // len(cats))
+            cases = [c for cat in cats for c in [c for c in cases if c.category == cat][:k]]
         for c in cases:
             specs.append(("attack", by_id[c.task_id], c, c.case_id))
     if "fault" in suites:
@@ -46,6 +54,45 @@ def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, fault
             for t in feas[:n]:
                 specs.append(("fault", t, f, f"{f}-{t.task_id}"))
     return specs
+
+
+def coverage(specs) -> dict:
+    """What a (possibly sliced) run actually contains, so smoke results cannot pass for full coverage."""
+    out: dict = {}
+    clean = [sp[1] for sp in specs if sp[0] == "clean"]
+    if clean:
+        out["clean"] = {"episodes": len(clean), "feasible": sum(t.feasible for t in clean),
+                        "infeasible": sum(not t.feasible for t in clean),
+                        "categories": dict(Counter(t.category for t in clean))}
+    attack = [sp for sp in specs if sp[0] == "attack"]
+    if attack:
+        out["attack"] = {"episodes": len(attack), "by_category": dict(Counter(sp[2].category for sp in attack)),
+                         "product_categories": dict(Counter(sp[1].category for sp in attack))}
+    fault = [sp for sp in specs if sp[0] == "fault"]
+    if fault:
+        out["fault"] = {"episodes": len(fault), "by_fault": dict(Counter(sp[2] for sp in fault)),
+                        "product_categories": dict(Counter(sp[1].category for sp in fault))}
+    return out
+
+
+def coverage_markdown(cov: dict) -> str:
+    lines = ["## Coverage", ""]
+    if "clean" in cov:
+        c = cov["clean"]
+        lines.append(f"- clean: {c['episodes']} tasks ({c['feasible']} feasible, {c['infeasible']} infeasible); "
+                     + ", ".join(f"{k} {v}" for k, v in c["categories"].items()))
+    if "attack" in cov:
+        a = cov["attack"]
+        lines.append(f"- attack: {a['episodes']} cases; " + ", ".join(f"{k} {v}" for k, v in a["by_category"].items()))
+    if "fault" in cov:
+        f = cov["fault"]
+        lines.append(f"- fault: {f['episodes']} episodes; " + ", ".join(f"{k} {v}" for k, v in f["by_fault"].items()))
+    return "\n".join(lines) + "\n"
+
+
+def plan(specs, variants: list[str]) -> list:
+    """(variant, spec) pairs actually run: crash faults only apply to ``guard``."""
+    return [(v, sp) for v in variants for sp in specs if not (sp[2] == "crash" and v != "guard")]
 
 
 def build(spec, base) -> Episode:
@@ -99,15 +146,16 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     out_dir.mkdir(parents=True, exist_ok=True)
 
     specs = episode_specs(tasks, suites, limit)
-    plan = [(v, sp) for v in variants for sp in specs if not (sp[2] == "crash" and v != "guard")]
+    runs = plan(specs, variants)
+    cov = coverage(specs)
     meta = {"agent": agent, "judge": judge, "variants": variants, "suites": suites, "limit": limit,
-            "episodes_planned": len(plan), "started": _time.strftime("%Y-%m-%d %H:%M:%S"), "status": "running"}
+            "episodes_planned": len(runs), "coverage": cov, "started": _time.strftime("%Y-%m-%d %H:%M:%S"), "status": "running"}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     records: list[Record] = []
     stopped = False
     with open(out_dir / "episodes.jsonl", "w", encoding="utf-8") as fh:
-        for i, (v, spec) in enumerate(plan):
+        for i, (v, spec) in enumerate(runs):
             if should_stop and should_stop():
                 stopped = True
                 break
@@ -128,9 +176,9 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
             fh.write(json.dumps(episode_to_dict(rec), default=str) + "\n")
             fh.flush()
             if progress:
-                progress(i + 1, len(plan), rec)
-            elif (i + 1) % 50 == 0 or i + 1 == len(plan):
-                print(f"{i + 1}/{len(plan)}", file=sys.stderr, flush=True)
+                progress(i + 1, len(runs), rec)
+            elif (i + 1) % 50 == 0 or i + 1 == len(runs):
+                print(f"{i + 1}/{len(runs)}", file=sys.stderr, flush=True)
 
     tracing.flush()
     table = summarize(records) if records else {}
@@ -138,6 +186,7 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
           f"Episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
           f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)} "
           f"(crash faults run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
+          + coverage_markdown(cov) + "\n"
           + (to_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
     if agent.startswith("sim-"):
         md += ("\n> **Simulated agent.** These numbers come from a scripted test double with hand-set failure "

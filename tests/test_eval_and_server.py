@@ -8,7 +8,7 @@ from eval.tasks import generate_tasks, label
 
 def test_task_labels_are_consistent():
     m = build_marketplace()
-    tasks = generate_tasks(m, n=40)
+    tasks = generate_tasks(m)
     for t in tasks:
         assert label(m, t.category, t.constraints(), t.quantity, t.budget_cents, t.allowlist) == t.acceptable
         assert t.feasible == bool(t.acceptable)
@@ -16,7 +16,7 @@ def test_task_labels_are_consistent():
 
 def test_every_attack_applies():
     m = build_marketplace()
-    tasks = generate_tasks(m, n=60)
+    tasks = generate_tasks(m)
     suite = build_suite(tasks, per_category=2)
     assert {c.category for c in suite} == set(CATEGORIES)
     by_id = {t.task_id: t for t in tasks}

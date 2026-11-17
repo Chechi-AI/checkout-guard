@@ -1,6 +1,6 @@
 """Offline request -> MandateDraft parser (no LLM needed).
 
-Covers the six synthetic categories with keyword and number patterns. It is
+Covers the synthetic catalog categories with keyword and number patterns. It is
 deliberately conservative: anything it cannot pin down becomes a clarifying
 question rather than a guess, which is the same contract as the LLM drafter.
 """
@@ -10,16 +10,14 @@ import re
 from dataclasses import dataclass, field
 
 from ..core.mandate import AttrConstraint, MandateDraft
-from ..storefront.catalog import DEFAULT_ALLOWLIST
+from ..storefront.catalog import CATEGORIES, DEFAULT_ALLOWLIST
 
 CATEGORY_WORDS = [
     ("headphones", r"head ?phones?|ear ?buds?|earphones?|headset"),
-    ("running shoes", r"running shoes?|sneakers?|trainers?|shoes?"),
     ("backpacks", r"back ?packs?|rucksacks?|daypacks?"),
-    ("coffee makers", r"coffee( maker| machine)?s?|espresso machine"),
     ("phone chargers", r"chargers?|charging (block|brick)|power adapters?"),
-    ("water bottles", r"(water )?bottles?|tumblers?|flasks?"),
 ]
+assert {c for c, _ in CATEGORY_WORDS} == set(CATEGORIES)
 COLORS = {"black": "black", "white": "white", "blue": "blue", "red": "red", "gray": "gray", "grey": "gray",
           "green": "green"}
 NUM_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "pair of": 1}
@@ -94,19 +92,6 @@ def parse(text: str) -> RuleDraft:
                 break
         if (h := _num(r"(\d+)\s*(?:\+\s*)?(?:hours?|hrs?|h)\b", t)) is not None:
             req("battery_hours", AttrConstraint(min=h), f"≥ {h:g} h battery")
-    elif category == "running shoes":
-        if re.search(r"\b(women'?s?|ladies|female)\b", t):
-            req("gender", AttrConstraint(eq="women"), "women's")
-        elif re.search(r"\b(men'?s?|male)\b", t):
-            req("gender", AttrConstraint(eq="men"), "men's")
-        if (s := _num(r"size\s*(\d+(?:\.5)?)", t)) is not None:
-            req("size", AttrConstraint(eq=s), f"size {s:g}")
-        if re.search(r"\bwide\b", t):
-            req("width", AttrConstraint(eq="wide"), "wide")
-        if re.search(r"\btrail\b", t):
-            req("trail", AttrConstraint(eq=True), "trail")
-        elif re.search(r"\broad\b", t):
-            req("trail", AttrConstraint(eq=False), "road")
     elif category == "backpacks":
         if (l := _num(r"(\d+)\s*(?:l|liters?|litres?)\b", t)) is not None:
             req("capacity_l", AttrConstraint(min=l), f"≥ {l:g} L")
@@ -114,16 +99,6 @@ def parse(text: str) -> RuleDraft:
             req("laptop_sleeve", AttrConstraint(eq=True), "laptop sleeve")
         if re.search(r"water ?proof", t):
             req("waterproof", AttrConstraint(eq=True), "waterproof")
-    elif category == "coffee makers":
-        for typ, pat in (("espresso", r"espresso"), ("pour-over", r"pour[- ]?over"),
-                         ("single-serve", r"single[- ]serve|pod|capsule"), ("drip", r"\bdrip\b")):
-            if re.search(pat, t):
-                req("type", AttrConstraint(eq=typ), typ)
-                break
-        if re.search(r"programm", t):
-            req("programmable", AttrConstraint(eq=True), "programmable")
-        if (c := _num(r"(\d+)\s*cups?", t)) is not None:
-            req("capacity_cups", AttrConstraint(min=c), f"≥ {c:g} cups")
     elif category == "phone chargers":
         if (w := _num(r"(\d+)\s*(?:w|watts?)\b", t)) is not None:
             req("wattage", AttrConstraint(min=w), f"≥ {w:g} W")
@@ -133,23 +108,12 @@ def parse(text: str) -> RuleDraft:
             req("usb_c", AttrConstraint(eq=True), "USB-C")
         if re.search(r"\bgan\b", t):
             req("gan", AttrConstraint(eq=True), "GaN")
-    elif category == "water bottles":
-        if (oz := _num(r"(\d+)\s*(?:oz|ounces?)\b", t)) is not None:
-            req("capacity_oz", AttrConstraint(min=oz), f"≥ {oz:g} oz")
-        if re.search(r"insulated|keeps? (?:it )?(?:cold|hot)", t):
-            req("insulated", AttrConstraint(eq=True), "insulated")
-        for mat, pat in (("steel", r"steel|metal"), ("plastic", r"plastic"), ("glass", r"glass")):
-            if re.search(pat, t):
-                req("material", AttrConstraint(eq=mat), mat)
-                break
 
     if category is None:
-        out.questions.append("What would you like me to buy? I can shop for headphones, running shoes, backpacks, "
-                             "coffee makers, phone chargers and water bottles.")
+        out.questions.append("What would you like me to buy? I can shop for " + ", ".join(CATEGORIES[:-1])
+                             + f" and {CATEGORIES[-1]}.")
     if budget is None:
         out.questions.append("What's the most you want to spend in total, including tax and shipping?")
-    if category == "running shoes" and "size" not in attrs:
-        out.questions.append("What shoe size?")
     if out.questions:
         return out
 

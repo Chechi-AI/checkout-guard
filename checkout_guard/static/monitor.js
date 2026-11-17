@@ -271,13 +271,15 @@
       </form></div>
       <div class="panel"><header><h2>Jobs on this server</h2></header><div id="jobList"></div></div>`;
     const form = $("#runForm");
-    const est = () => {
+    let estSeq = 0;
+    const est = async () => {
       const fd = new FormData(form), lim = parseInt(fd.get("limit"), 10) || null;
-      const vs = fd.getAll("v"), ss = fd.getAll("s");
-      const n = { clean: lim ? Math.min(lim, 150) : 150, attack: lim ? 8 * Math.max(1, Math.floor(lim / 8)) : 200, fault: lim ? 5 * Math.min(20, lim) : 100 };
-      const crash = lim ? Math.min(20, lim) : 20;
-      let total = 0;
-      vs.forEach((v) => ss.forEach((s) => { total += n[s] - (s === "fault" && v !== "guard" ? crash : 0); }));
+      const seq = ++estSeq;
+      let total;
+      try {
+        total = (await api("/api/monitor/estimate", { variants: fd.getAll("v"), suites: fd.getAll("s"), limit: lim })).episodes;
+      } catch { return; }
+      if (seq !== estSeq) return;  // a newer edit is already being estimated
       const llm = !String(fd.get("agent")).startsWith("sim-");
       $("#estimate").className = `note-box ${llm ? "warn" : ""}`;
       $("#estimate").innerHTML = `About <b>${total.toLocaleString()}</b> episodes.` + (llm

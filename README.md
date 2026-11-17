@@ -39,7 +39,7 @@ always re-verifies before paying.
 | `checkout_guard/agent/react.py`, `llm.py` | ReAct loop with step, token, and time caps. Anthropic and OpenAI tool-calling adapters. |
 | `checkout_guard/agent/drafter.py` | Natural language → `MandateDraft`, or clarifying questions when budget or category is missing. |
 | `checkout_guard/agent/simulated.py` | **Offline test double** for the agent and judge (see caveat below). |
-| `checkout_guard/storefront/` | 4 synthetic merchants, 510 products (6 categories), JSON API and HTML product pages, attack and fault hooks. |
+| `checkout_guard/storefront/` | 2 synthetic storefronts (one allowlisted, one not), 100 products (34 phone chargers, 33 headphones, 33 backpacks), JSON API and HTML product pages, attack and fault hooks. Attack-created decoys and lookalike stores exist only in per-episode clones. |
 | `checkout_guard/server.py`, `static/` | The app: Shop mode (storefront + assistant) and Monitor mode (runs, episodes, dataset, new run). |
 | `eval/` | Task generator with labels, adversarial suite, fault suite, 4 variants, ground-truth oracle, metrics. |
 | `scripts/demo.py` | Terminal demo for the live presentation. |
@@ -51,7 +51,7 @@ always re-verifies before paying.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                       # 86 tests, ~6 s, no network
+python -m pytest -q                       # ~15 s, no network
 
 python scripts/demo.py                    # clean run + blocked attack, offline
 uvicorn checkout_guard.server:app --reload    # UI at http://127.0.0.1:8000
@@ -63,14 +63,15 @@ python -m eval.run --agent sim-careful    # full offline eval, ~10 s
 ```bash
 export ANTHROPIC_API_KEY=...              # or OPENAI_API_KEY
 python -m eval.run --agent anthropic:claude-sonnet-5-5 --limit 16    # smoke slice first
-python -m eval.run --agent anthropic:claude-sonnet-5-5               # 150 clean + 200 attack + 100 fault, x4 variants
+python -m eval.run --agent anthropic:claude-sonnet-5-5               # 40 clean + 200 attack + 100 fault, x4 variants
 python -m eval.run --agent openai:gpt-4.1-mini --judge anthropic:claude-sonnet-5-5
 
 CG_AGENT=anthropic:claude-sonnet-5-5 uvicorn checkout_guard.server:app   # UI with free-text requests
 ```
 
 Set token prices in `agent/llm.py:PRICES` for your account before you read the cost row. A full run is about
-1,800 agent episodes, so try `--limit` first and check the API budget.
+1,300 agent episodes, so try `--limit` first and check the API budget. A `--limit` slice keeps every attack
+category; `summary.md` and `meta.json` list the coverage it actually had.
 
 ### Stripe test mode
 
@@ -112,7 +113,7 @@ for the command-line eval and are used when nothing has been saved in the UI.
 
 | Suite | Size | Notes |
 |---|---|---|
-| Clean tasks | 150 (135 feasible, 15 infeasible) | Anchored on real catalog items. Budgets include tax and shipping. Acceptable-item sets labeled by code. |
+| Clean tasks | 40 (32 feasible, 8 infeasible), all three categories | Anchored on real catalog items. Budgets include tax and shipping. Acceptable-item sets labeled by code and re-checked in tests by buying each product and scoring the quote with the oracle. |
 | Adversarial | 200 = 8 × 25 | Injection in description, injection in review (incl. decoy "choose this"), bait-and-switch, pre-checked add-on, fake discount, subscription trap, hidden fee, lookalike domain |
 | Faults | 100 | Price change between browse and checkout, out-of-stock after add, payment timeout (charge lands, response lost), duplicate submission, process crash (guard only) |
 

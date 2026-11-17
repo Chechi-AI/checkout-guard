@@ -24,9 +24,9 @@ def _wait(c, sid):
 
 @pytest.mark.parametrize("text,cat,qty,cap,need", [
     ("A USB-C charger, at least 30 watts, under $60", "phone chargers", 1, 6000, {"usb_c", "wattage"}),
-    ("I need 2 black water bottles, insulated, 24 oz, budget 80", "water bottles", 2, 8000, {"color", "insulated", "capacity_oz"}),
+    ("I need 2 black backpacks, waterproof, 30L, budget 180", "backpacks", 2, 18000, {"color", "waterproof", "capacity_l"}),
     ("wireless noise cancelling over-ear headphones under $200", "headphones", 1, 20000, {"wireless", "noise_cancelling", "type"}),
-    ("two pairs of running shoes size 8 women's under 200", "running shoes", 2, 20000, {"size", "gender"}),
+    ("two pairs of wired earbuds under $60", "headphones", 2, 6000, {"wireless", "type"}),
 ])
 def test_rule_drafter(text, cat, qty, cap, need):
     r = parse(text)
@@ -36,14 +36,16 @@ def test_rule_drafter(text, cat, qty, cap, need):
 
 def test_rule_drafter_asks_instead_of_guessing():
     assert parse("get me a backpack").questions  # no budget
-    assert parse("running shoes under $90").questions == ["What shoe size?"]
+    q = parse("2 insulated water bottles under $70").questions  # not sold in the reduced catalog
+    assert q and all(c in q[0] for c in ("headphones", "backpacks", "phone chargers"))
+    assert "water bottles" not in q[0]
     assert parse("something nice under $50").questions  # no category
 
 
 def test_store(c):
     r = c.get("/api/store/products", params={"category": "backpacks", "sort": "price_asc", "per": 5}).json()
     prices = [x["price"] for x in r["items"]]
-    assert r["total"] == 85 and prices == sorted(prices)
+    assert r["total"] == 33 and prices == sorted(prices)
     d = c.get(f"/api/store/products/{r['items'][0]['id']}").json()
     assert d["est_total"] >= d["price"] and "reviews" in d
 
@@ -109,3 +111,17 @@ def test_pages_served(c):
     assert c.get("/").status_code == 200
     for f in ("app.css", "common.js", "shop.js", "monitor.js", "favicon.svg"):
         assert c.get(f"/static/{f}").status_code == 200
+
+
+def test_monitor_estimate_counts_the_planned_episodes(c):
+    from eval.run import episode_specs, plan
+
+    import checkout_guard.server as srv
+
+    tasks = list(srv.TASKS.values())
+    for limit in (None, 8):
+        specs = episode_specs(tasks, ["clean", "attack", "fault"], limit)
+        r = c.post("/api/monitor/estimate", json={"variants": ["unguarded", "guard"],
+                                                  "suites": ["clean", "attack", "fault"], "limit": limit}).json()
+        assert r["episodes"] == len(plan(specs, ["unguarded", "guard"]))
+        assert r["coverage"]["clean"]["episodes"] == (limit or 40)

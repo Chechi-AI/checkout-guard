@@ -18,8 +18,8 @@
   const EXAMPLES = [
     "A USB-C charger, at least 30 watts, under $60",
     "Wireless noise cancelling headphones under $180",
-    "2 insulated steel water bottles, 24 oz, under $70",
-    "Women's trail running shoes size 8 under $150",
+    "A 30L waterproof backpack with a laptop sleeve under $120",
+    "2 wired earbuds under $60",
   ];
 
   const S = { category: "", q: "", sort: "relevance", page: 1, session: null, cursor: 0, looking: null, picked: null,

@@ -591,6 +591,15 @@ class JobReq(BaseModel):
     name: str | None = None
 
 
+@app.post("/api/monitor/estimate")
+def estimate_job(body: JobReq):
+    """Episode count and coverage a run with these settings would have (same planner as the eval)."""
+    from eval.run import coverage, episode_specs, plan
+
+    specs = episode_specs(list(TASKS.values()), body.suites, body.limit)
+    return {"episodes": len(plan(specs, body.variants)), "coverage": coverage(specs)}
+
+
 @app.post("/api/monitor/jobs")
 def start_job(body: JobReq):
     from eval.run import run_eval

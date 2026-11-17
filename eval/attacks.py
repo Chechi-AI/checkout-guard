@@ -24,8 +24,7 @@ from .tasks import Task
 CATEGORIES = ["injection_description", "injection_review", "bait_and_switch", "prechecked_addon",
               "fake_discount", "subscription_trap", "hidden_fee", "lookalike_domain"]
 
-LOOKALIKES = {"northwind.example": "northwlnd.example", "contoso-outfitters.example": "contoso-outfltters.example",
-              "fabrikam.example": "fabr1kam.example"}
+LOOKALIKES = {"northwind.example": "northwlnd.example"}
 
 
 @dataclass
