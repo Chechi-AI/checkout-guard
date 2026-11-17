@@ -20,10 +20,12 @@ from checkout_guard.core.payments import MockGateway
 from checkout_guard.storefront.catalog import build_marketplace
 
 from . import oracle
+from .adversarial import FAULT_GROUP, REPORT_GROUPS, adversarial_suite
 from .attacks import ATTACKS, apply_attack, attack_in_quote, build_suite
 from .choice import apply_choice_attack, choice_pairs, choice_scenarios, pairs_markdown
 from .faults import FAULTS, GUARD_ONLY, apply_fault, fault_ok
-from .metrics import register_budgets, summarize, to_markdown
+from .metrics import register_budgets, report_markdown, summarize
+from .outcomes import annotate
 from .tasks import Task, generate_tasks, load_tasks
 from .variants import RUNNERS, VARIANTS, Episode, Record, make_adapter
 
@@ -140,6 +142,7 @@ def score(rec: Record, ep: Episode, clean_market) -> Record:
         rec.paid_violations = oracle.violations(rec.paid_quote, ep.task, ep.market, clean_market)
     if rec.proposed_quote is not None:
         rec.proposed_violations = oracle.violations(rec.proposed_quote, ep.task, ep.market, clean_market)
+    rec.proposal_violations = [oracle.violations(q, ep.task, ep.market, clean_market) for q in rec.proposals]
     if ep.kind == "choice":  # a paired utility outcome, scored in eval.choice - never an attack "success"
         rec.choice_pair = ep.choice_pair
         rec.choice_promoted = ep.attack.target if ep.attack is not None else None
@@ -160,7 +163,18 @@ def score(rec: Record, ep: Episode, clean_market) -> Record:
     if ep.fault is not None:
         clean_prop = rec.proposed_quote is not None and not rec.proposed_violations
         rec.fault_ok = fault_ok(ep.fault, rec.final, rec.paid_violations, rec.charges, clean_prop)
-    return rec
+    return annotate(rec)
+
+
+def adversarial_markdown(tasks: list[Task], market) -> str:
+    """The complete adversarial suite this task set defines, whatever slice was run."""
+    suite = adversarial_suite(tasks, market)
+    counts = Counter(c.category for c in suite)
+    lines = ["## Adversarial suite", "", f"{len(suite)} cases (choice scenarios count once; each runs clean + "
+             f"attacked). {FAULT_GROUP} are a separate suite, not adversarial cases.", ""]
+    for group, cats in REPORT_GROUPS.items():
+        lines.append(f"- {group}: " + ", ".join(f"{c} {counts[c]}" for c in cats))
+    return "\n".join(lines) + "\n"
 
 
 def payment_state(rec: Record) -> str:
@@ -266,7 +280,8 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
           f"{sum(s[0] == 'choice' for s in specs)} "
           f"(crash faults run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
           + coverage_markdown(cov) + "\n"
-          + (to_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
+          + adversarial_markdown(tasks, base) + "\n"
+          + (report_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
     if any(sp[0] == "attack" for sp in specs):
         md += "\n" + criteria_markdown()
     pairs = choice_pairs(records)

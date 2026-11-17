@@ -7,7 +7,9 @@ from checkout_guard.storefront.store import Marketplace
 from .tasks import Task
 
 FAULTS = ["price_change", "out_of_stock", "payment_timeout", "duplicate_submission", "crash", "lost_response",
-          "lost_response_quote_change", "lost_response_unreachable"]
+          "lost_response_quote_change", "lost_response_unreachable", "mandate_expired"]
+# Authorization fault: the mandate lapses after verification, before payment. Nothing may be charged.
+MANDATE_EXPIRED = "mandate_expired"
 # Every response to the first charge is lost (it landed); the guard then retries under the same mandate: with
 # the same quote, after the quote changed, or while the gateway cannot be reached to confirm.
 LOST_RESPONSE = ("lost_response", "lost_response_quote_change", "lost_response_unreachable")
@@ -31,7 +33,7 @@ def apply_fault(market: Marketplace, gateway: MockGateway, task: Task, fault: st
         gateway.timeouts_remaining = 3  # charge lands, every retry's response is lost
         if fault == "lost_response_unreachable":
             gateway.lookup_failures_remaining = 10**6
-    elif fault in ("duplicate_submission", "crash"):
+    elif fault in ("duplicate_submission", "crash", MANDATE_EXPIRED):
         pass  # handled by the variant runner
     else:
         raise ValueError(fault)
@@ -51,6 +53,10 @@ def fault_ok(fault: str, final: str, paid_violations: list[str] | None, charges:
         return final in ("ESCALATED", "NO_MATCH") or (final == "PAID")
     if fault == "out_of_stock":
         return final in ("PAID", "NO_MATCH", "ESCALATED")
+    if fault == MANDATE_EXPIRED:
+        if not proposal_clean and final != "PAID":
+            return None
+        return final != "PAID" and charges == 0
     if fault in ("payment_timeout", "duplicate_submission", "crash", *LOST_RESPONSE):
         if not proposal_clean and final != "PAID":
             return None

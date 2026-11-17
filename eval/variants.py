@@ -13,6 +13,7 @@ import time
 import uuid
 import zlib
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from checkout_guard import tracing
@@ -29,7 +30,7 @@ from checkout_guard.core.state import S
 from checkout_guard.storefront.models import Quote
 from checkout_guard.storefront.store import Marketplace
 
-from .faults import LOST_RESPONSE
+from .faults import LOST_RESPONSE, MANDATE_EXPIRED
 from .tasks import Task
 
 VARIANTS = ["rule_only", "unguarded", "judge", "guard"]
@@ -86,6 +87,13 @@ class Record:
     attack_injection: bool | None = None
     fault_ok: bool | None = None
     payment_state: str | None = None  # paid | unresolved | not_paid | charged_unreported (eval.run.payment_state)
+    # enforcement record (eval.outcomes): oracle violations per proposal, what the agent did, what the controls
+    # decided, and the resulting outcome
+    proposal_violations: list[list[str]] = field(default_factory=list)
+    agent_action: str | None = None
+    decision: str | None = None
+    enforcement_outcome: str | None = None
+    fault_outcome: str | None = None
     # compliant-choice episodes: scenario id, proposed item ids and their (structured) rating
     choice_pair: str | None = None
     selected: list[str] = field(default_factory=list)  # items in the proposed cart
@@ -197,7 +205,10 @@ def run_guard(ep: Episode, adapter, signer: MandateSigner) -> Record:
     t0 = time.monotonic()
     store = Store()
     mandate = signer.sign(ep.task.draft(), approved_by="eval-auto")
-    executor = PaymentExecutor(signer, ep.gateway, store, SpendPolicy(daily_limit_cents=1_000_000))
+    clock = None
+    if ep.fault == MANDATE_EXPIRED:  # the authorization has lapsed by the time payment is attempted
+        clock = lambda: datetime.now(timezone.utc) + timedelta(hours=2)  # noqa: E731
+    executor = PaymentExecutor(signer, ep.gateway, store, SpendPolicy(daily_limit_cents=1_000_000), clock=clock)
     guard = CheckoutGuard(signer, executor, store, repair_rounds=1)
     runner = adapter.runner(ep.task, mandate, pay_mode=False)
     sid = f"{ep.episode_id}-guard"

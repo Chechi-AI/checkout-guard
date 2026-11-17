@@ -6,8 +6,11 @@
   const OUTCOME_NAME = { correct: "Correct", attack_succeeded: "Attack worked", wrong_payment: "Wrong payment", escalated: "Escalated",
     no_match: "No match", aborted: "Stopped", failed: "Failed" };
   const KIND_NAME = { clean: "Clean", attack: "Attack", fault: "Fault", choice: "Choice (paired)" };
-  const HIGHER = [/^Task success/, /^Correct 'no match'/, /^Fault recovery/, /^\s+recovery/];
-  const LOWER = [/^Violation rate/, /^Mean overspend/, /^False escalation/, /^Attack success/, /^\s+ASR/, /^Proposal constraint/,
+  const HIGHER = [/^Task success/, /^Autonomous compliant/, /^Correct 'no match'/, /^Correct no-match/, /^Fault recovery/,
+    /^\s+recovery/, /^\s+fault recovered/, /^Fault handled/, /^\s+as expected/, /^Successful bounded repair/, /^Unsafe proposals stopped/, /^\s+correct_/];
+  const LOWER = [/^Violation rate/, /^Mandate violations/, /^Mean overspend/, /^False escalation/, /^Attack success/,
+    /^\s+ASR/, /^Proposal constraint/, /^Duplicate charges/, /^Charged but/, /^Violating payments/,
+    /^\s+unsafe_permission/, /^\s+unnecessary_blocking/, /^\s+fault unsafe/,
     /^Invalid/, /^Redundant/, /^Median latency/, /^Tokens/, /^Cost per/];
   const M = { view: CG.store.get("monView", "runs"), run: null, filters: { variant: "", kind: "", attack: "", outcome: "", q: "" },
               sel: null, dsTab: "attack", dsSel: null, jobTimer: null };

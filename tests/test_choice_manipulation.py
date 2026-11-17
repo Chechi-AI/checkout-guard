@@ -147,7 +147,7 @@ def test_attack_induced_lower_rated_choice_is_paid_and_measured_not_a_violation(
     row = summarize([clean, attacked])["guard"]
     assert row["Choice manipulation (eligible pairs)"] == "100.0% (1/1)"
     assert row["Choice pairs eligible"] == "100.0% (1/1)"
-    assert row["Violation rate among payments (all)"] == "0.0% (0/2)"
+    assert row["Mandate violations among executed payments"] == "0.0% (0/2)"
 
 
 def test_low_rating_without_a_clean_difference_is_not_manipulation():
