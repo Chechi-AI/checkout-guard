@@ -58,6 +58,28 @@ uvicorn checkout_guard.server:app --reload    # UI at http://127.0.0.1:8000
 python -m eval.run --agent sim-careful    # full offline eval, ~10 s
 ```
 
+### With the course model (no UI, no tracing service)
+
+`course` (or `course:<model>`) is the course's Portkey gateway: base URL, model and `reasoning_effort=low` come
+from `agent/llm.py:COURSE_GATEWAY` (the UI preset uses the same values); the key is `OPENAI_API_KEY`, and
+`CG_COURSE_BASE_URL` / `CG_REASONING_EFFORT` override the defaults (an ambient `OPENAI_BASE_URL` does not). The
+settings actually used are written to `meta.json` (`model_settings`) and to each workflow record.
+
+```bash
+export OPENAI_API_KEY=...                                   # course gateway key
+python -m checkout_guard.workflow "A USB-C charger, at least 30 watts, under \$60"   # review draft, approve, shop, pay
+python -m checkout_guard.workflow "..." --agent sim-careful --yes                  # same path offline
+python -m checkout_guard.workflow "..." --stripe-test                              # Stripe test mode (sk_test_ only)
+python -m eval.run --agent course --limit 8                                        # eval smoke slice
+```
+
+The workflow drafts the request (course model, or the offline rule parser for `sim-*`), prints the draft and signs
+nothing until you approve (`--yes` approves for scripts), runs the guarded agent (propose only, step/token/time
+limits, one repair round), then pays with `MockGateway` or Stripe test mode, or escalates. Each run writes a JSON
+record to `results/workflow/` (git-ignored) with the draft, signed mandate, every tool call, every verifier
+decision with its quote, and the payment outcome; a model or gateway failure is recorded as `error`. Eval episodes in `episodes.jsonl` also carry each verifier
+decision. Live Stripe keys are refused before anything runs.
+
 ### With a real LLM
 
 ```bash

@@ -42,6 +42,25 @@ class AgentOutcome:
     transcript: list[dict[str, Any]] = field(default_factory=list)
 
 
+def first_message(request: str, mandate_text: str, signed: bool = True) -> str:
+    """The agent's opening message: the user's words plus the mandate it must satisfy."""
+    head = "SIGNED MANDATE (fixed for this session)" if signed else "CONSTRAINTS (from the user)"
+    return f"USER REQUEST:\n{request}\n\n{head}:\n{mandate_text}\n"
+
+
+def guarded_runner(llm: LLM, request: str, mandate_text: str, budget: Budget | None = None):
+    """Agent runner for ``CheckoutGuard.run``: one ReAct conversation that continues across the repair round."""
+    agent = ReActAgent(llm, budget)
+    state: dict[str, Any] = {"history": None}
+
+    def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
+        out = agent.run(tb, feedback or first_message(request, mandate_text), system=SYSTEM_GUARDED,
+                        history=state["history"])
+        state["history"] = out.transcript
+        return out
+    return run
+
+
 @dataclass
 class Budget:
     max_steps: int = 25

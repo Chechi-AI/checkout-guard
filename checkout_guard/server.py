@@ -31,7 +31,7 @@ from pydantic import BaseModel
 
 from . import settings, tracing
 from .agent.rule_drafter import parse as rule_parse
-from .agent.simulated import PROFILES, Goal, SimulatedShopper
+from .agent.simulated import PROFILES, goal_from, sim_runner
 from .core.mandate import PREFERENCE_TEXT, MandateDraft, MandateSigner, SignedMandate
 from .core.orchestrator import CheckoutGuard
 from .core.payments import MockGateway, PaymentExecutor, SpendPolicy, StripeTestGateway
@@ -312,30 +312,11 @@ def _event_view(e: dict[str, Any]) -> dict[str, Any]:
 
 def _runner_for(agent: str, d: MandateDraft, mandate: SignedMandate):
     if agent in PROFILES:
-        sim = SimulatedShopper(PROFILES[agent], seed=int(time.time()) % 1000)
-        query = " ".join([d.category] + [str(c.eq) for c in d.required_attributes.values() if isinstance(c.eq, str)])
-        goal = Goal(query, d.category, dict(d.required_attributes), d.quantity, d.max_total_cents,
-                    d.merchant_allowlist)
-
-        def run(tb, feedback):
-            if feedback:
-                for cid in list(tb.carts.values()):
-                    for line in list(tb.market.store_for_cart(cid).get_cart(cid).lines):
-                        tb.call("remove_from_cart", {"cart_id": cid, "line_id": line.line_id})
-            return sim.run(tb, goal, feedback)
-        return run
+        return sim_runner(PROFILES[agent], goal_from(d), seed=int(time.time()) % 1000)
     from .agent.llm import make_llm
-    from .agent.react import ReActAgent
+    from .agent.react import guarded_runner
 
-    agent_obj = ReActAgent(make_llm(agent))
-    hist: dict[str, Any] = {"h": None}
-    first = f"USER REQUEST:\n{d.description}\n\nSIGNED MANDATE (fixed for this session):\n{mandate.render()}"
-
-    def run(tb, feedback):
-        out = agent_obj.run(tb, feedback or first, history=hist["h"])
-        hist["h"] = out.transcript
-        return out
-    return run
+    return guarded_runner(make_llm(agent), d.description, mandate.render())
 
 
 def _mandate_view(m: SignedMandate) -> dict[str, Any]:

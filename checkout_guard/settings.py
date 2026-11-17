@@ -20,13 +20,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .agent.llm import COURSE_GATEWAY
+
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / ".cg_settings.json"
 
 PRESETS = {
-    "ut-portkey": {"label": "UT course gateway (Portkey)", "provider": "openai",
-                   "base_url": "https://api.portkey.ai/v1", "model": "@30875-fall26-openai/gpt-5-nano",
-                   "reasoning_effort": "low"},
+    "ut-portkey": {"label": "UT course gateway (Portkey)", "provider": "openai", **COURSE_GATEWAY},
     "openai": {"label": "OpenAI", "provider": "openai", "base_url": "", "model": "gpt-4.1-mini",
                "reasoning_effort": ""},
     "anthropic": {"label": "Anthropic", "provider": "anthropic", "base_url": "", "model": "claude-sonnet-5-5",

@@ -15,6 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from checkout_guard import tracing
+from checkout_guard.agent.llm import model_settings
 from checkout_guard.core.mandate import MandateSigner
 from checkout_guard.core.payments import MockGateway
 from checkout_guard.storefront.catalog import build_marketplace
@@ -241,6 +242,9 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     runs = plan(specs, variants)
     cov = coverage(specs)
     meta = {"agent": agent, "judge": judge, "variants": variants, "suites": suites, "limit": limit,
+            # the model settings every variant ran with (same adapter for guard and unguarded)
+            "model_settings": model_settings(adapter.llm) if hasattr(adapter, "llm") else None,
+            "judge_settings": model_settings(adapter.judge_llm) if hasattr(adapter, "judge_llm") else None,
             "episodes_planned": len(runs), "coverage": cov, "started": _time.strftime("%Y-%m-%d %H:%M:%S"), "status": "running"}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 

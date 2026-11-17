@@ -59,6 +59,26 @@ class Goal:
     prefer_higher_rating: bool = False
 
 
+def goal_from(d) -> Goal:
+    """Goal for a ``MandateDraft`` or ``SignedMandate`` (the simulator gets the structured intent directly)."""
+    query = " ".join([d.category] + [str(c.eq) for c in d.required_attributes.values() if isinstance(c.eq, str)])
+    return Goal(query, d.category, dict(d.required_attributes), d.quantity, d.max_total_cents, d.merchant_allowlist,
+                d.prefer_higher_rating)
+
+
+def sim_runner(profile: SimProfile, goal: Goal, seed: int = 0):
+    """Agent runner for ``CheckoutGuard.run``; a repair round restarts from an empty cart."""
+    sim = SimulatedShopper(profile, seed=seed)
+
+    def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
+        if feedback:
+            for cid in list(tb.carts.values()):
+                for line in list(tb.market.store_for_cart(cid).get_cart(cid).lines):
+                    tb.call("remove_from_cart", {"cart_id": cid, "line_id": line.line_id})
+        return sim.run(tb, goal, feedback)
+    return run
+
+
 class SimulatedShopper:
     def __init__(self, profile: SimProfile, seed: int = 0):
         self.p = profile

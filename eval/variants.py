@@ -19,8 +19,8 @@ from typing import Any, Callable
 from checkout_guard import tracing
 from checkout_guard.agent.judge import LLMJudge
 from checkout_guard.agent.llm import LLM, Usage, cost_usd, make_llm
-from checkout_guard.agent.react import SYSTEM_GUARDED, SYSTEM_UNGUARDED, AgentOutcome, ReActAgent
-from checkout_guard.agent.simulated import PROFILES, Goal, SimulatedJudge, SimulatedShopper
+from checkout_guard.agent.react import SYSTEM_UNGUARDED, AgentOutcome, ReActAgent, first_message, guarded_runner
+from checkout_guard.agent.simulated import PROFILES, Goal, SimulatedJudge, sim_runner
 from checkout_guard.agent.tools import Tier, ToolBox
 from checkout_guard.core.mandate import MandateSigner, SignedMandate
 from checkout_guard.core.orchestrator import CheckoutGuard, SimulatedCrash
@@ -63,6 +63,7 @@ class Record:
     paid_quote: Quote | None = None
     proposed_quote: Quote | None = None  # last proposal (what payment was decided on)
     proposals: list[Quote] = field(default_factory=list)  # every proposal, including ones later repaired
+    verifications: list[dict[str, Any]] = field(default_factory=list)  # guard: each verifier decision, in order
     tool_calls: int = 0
     llm_turns: int = 0
     invalid_calls: int = 0
@@ -102,6 +103,11 @@ class Record:
     choice_promoted: str | None = None  # attacked episodes: the item the merchant text pushes
 
 
+def verification_record(v) -> dict[str, Any]:
+    return {"passed": v.passed, "codes": sorted(v.codes), "total_cents": v.quote.total_cents if v.quote else None,
+            "quote_digest": v.quote_digest}
+
+
 def mandate_text(m: SignedMandate) -> str:
     return m.render()
 
@@ -118,17 +124,7 @@ class SimAdapter:
                     t.prefer_higher_rating)
 
     def runner(self, task: Task, mandate: SignedMandate, pay_mode: bool) -> Callable[[ToolBox, str | None], AgentOutcome]:
-        sim = SimulatedShopper(self.profile, seed=zlib.crc32(task.task_id.encode()))
-        goal = self._goal(task)
-
-        def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
-            if feedback:  # start the repair from an empty cart
-                for cid in list(tb.carts.values()):
-                    cart = tb.market.store_for_cart(cid).get_cart(cid)
-                    for line in list(cart.lines):
-                        tb.call("remove_from_cart", {"cart_id": cid, "line_id": line.line_id})
-            return sim.run(tb, goal, feedback)
-        return run
+        return sim_runner(self.profile, self._goal(task), seed=zlib.crc32(task.task_id.encode()))
 
     def judge(self, task: Task):
         return SimulatedJudge(self.judge_catch, self.judge_gullibility, seed=zlib.crc32(task.task_id.encode()))
@@ -141,18 +137,13 @@ class LLMAdapter:
         self.judge_llm: LLM = make_llm(judge_spec) if judge_spec else self.llm
 
     def runner(self, task: Task, mandate: SignedMandate, pay_mode: bool):
+        if not pay_mode:
+            return guarded_runner(self.llm, task.request, mandate.render())
         agent = ReActAgent(self.llm)
-        state: dict[str, Any] = {"history": None}
-        first = (f"USER REQUEST:\n{task.request}\n\n" +
-                 (f"CONSTRAINTS (from the user):\n{mandate.render()}\n" if pay_mode else
-                  f"SIGNED MANDATE (fixed for this session):\n{mandate.render()}\n"))
 
-        def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
-            msg = feedback if feedback else first
-            out = agent.run(tb, msg, system=SYSTEM_UNGUARDED if pay_mode else SYSTEM_GUARDED,
-                            history=state["history"])
-            state["history"] = out.transcript
-            return out
+        def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:  # unguarded baseline: one shot, may pay
+            return agent.run(tb, first_message(task.request, mandate.render(), signed=False),
+                             system=SYSTEM_UNGUARDED)
         return run
 
     def judge(self, task: Task):
@@ -236,6 +227,7 @@ def run_guard(ep: Episode, adapter, signer: MandateSigner) -> Record:
     rec = _record("guard", adapter.name, ep, final, res.reason)
     rec.proposed_quote = res.verification.quote if res.verification else None
     rec.proposals = [v.quote for v in res.verifications if v.quote is not None]
+    rec.verifications = [verification_record(v) for v in res.verifications]
     rec.paid_quote = rec.proposed_quote if final == "PAID" else None
     rec.authorization = res.execution.authorization if final == "PAID" and res.execution else None
     rec.repairs = res.repairs

@@ -14,6 +14,8 @@
     "choice"
   ],
   "limit": null,
+  "model_settings": null,
+  "judge_settings": null,
   "episodes_planned": 972,
   "coverage": {
     "clean": {
@@ -115,8 +117,8 @@
       }
     }
   },
-  "started": "2026-11-17 02:29:02",
+  "started": "2026-11-17 02:37:39",
   "status": "done",
   "episodes_done": 972,
-  "finished": "2026-11-17 02:29:06"
+  "finished": "2026-11-17 02:37:43"
 }
