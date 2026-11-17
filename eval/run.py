@@ -34,13 +34,31 @@ from .variants import RUNNERS, VARIANTS, Episode, Record, make_adapter
 SUITES = ("clean", "attack", "fault", "choice")
 
 
-def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = 20,
+# Each fault is a scenario, not a sample: by default one feasible task per product category (spec ID-03).
+FAULTS_PER = 3
+
+
+def fault_tasks(tasks: list[Task], n: int) -> list[Task]:
+    """First ``n`` feasible tasks taken round-robin over product categories, in task order (deterministic)."""
+    pools: dict[str, list[Task]] = {}
+    for t in tasks:
+        if t.feasible:
+            pools.setdefault(t.category, []).append(t)
+    out: list[Task] = []
+    while len(out) < n and any(pools.values()):
+        for cat in sorted(pools):
+            if pools[cat] and len(out) < n:
+                out.append(pools[cat].pop(0))
+    return out
+
+
+def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, faults_per: int = FAULTS_PER,
                   cases: list | None = None):
     """Light-weight (kind, task, case_or_fault, episode_id) tuples; worlds are built per variant.
 
     ``limit`` slices each suite: the first ``limit`` clean tasks; ``limit // n_categories`` attack cases per
     category (at least one each, so every category stays covered); ``min(limit, faults_per)`` feasible tasks
-    per fault type; ``limit // 2`` choice scenarios (clean + attacked episode each).
+    per fault type (round-robin over product categories, see ``fault_tasks``); ``limit // 2`` choice scenarios (clean + attacked episode each).
     ``coverage()`` reports what a slice actually contains."""
     by_id = {t.task_id: t for t in tasks}
     specs = []
@@ -62,10 +80,9 @@ def episode_specs(tasks: list[Task], suites: list[str], limit: int | None, fault
                 specs.append(("choice", sc.task, (sc, attacked),
                               f"{sc.scenario_id}-{'attacked' if attacked else 'clean'}"))
     if "fault" in suites:
-        feas = [t for t in tasks if t.feasible]
-        n = min(faults_per, limit or faults_per)
+        chosen = fault_tasks(tasks, min(faults_per, limit or faults_per))
         for f in FAULTS:
-            for t in feas[:n]:
+            for t in chosen:
                 specs.append(("fault", t, f, f"{f}-{t.task_id}"))
     return specs
 
@@ -222,7 +239,8 @@ def episode_to_dict(rec: Record) -> dict:
 
 def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: list[str] | None = None,
              suites: list[str] | None = None, limit: int | None = None, out: str | None = None,
-             tasks_path: str = "data/tasks.jsonl", progress=None, should_stop=None) -> Path:
+             tasks_path: str = "data/tasks.jsonl", progress=None, should_stop=None,
+             faults_per: int = FAULTS_PER) -> Path:
     """Run the evaluation and write episodes.jsonl / summary.{md,json} / meta.json.
 
     ``progress(done, total, record)`` is called after every episode; ``should_stop()`` lets a UI cancel."""
@@ -238,10 +256,11 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
     out_dir = Path(out or f"results/{agent.replace(':', '_').replace('/', '_').replace('@', '')}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    specs = episode_specs(tasks, suites, limit)
+    specs = episode_specs(tasks, suites, limit, faults_per)
     runs = plan(specs, variants)
     cov = coverage(specs)
     meta = {"agent": agent, "judge": judge, "variants": variants, "suites": suites, "limit": limit,
+            "faults_per": faults_per,
             # the model settings every variant ran with (same adapter for guard and unguarded)
             "model_settings": model_settings(adapter.llm) if hasattr(adapter, "llm") else None,
             "judge_settings": model_settings(adapter.judge_llm) if hasattr(adapter, "judge_llm") else None,
@@ -282,7 +301,7 @@ def run_eval(agent: str = "sim-careful", judge: str | None = None, variants: lis
           f"Episodes per variant: clean {sum(s[0] == 'clean' for s in specs)}, attack "
           f"{sum(s[0] == 'attack' for s in specs)}, fault {sum(s[0] == 'fault' for s in specs)}, choice "
           f"{sum(s[0] == 'choice' for s in specs)} "
-          f"(crash faults run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
+          f"(faults {', '.join(sorted(GUARD_ONLY))} run on `guard` only).{' Stopped early.' if stopped else ''}\n\n"
           + coverage_markdown(cov) + "\n"
           + adversarial_markdown(tasks, base) + "\n"
           + (report_markdown(table, VARIANTS) if table else "(no episodes)") + "\n")
@@ -331,19 +350,22 @@ def run_single(kind: str, case_id: str, variant: str, agent: str, judge: str | N
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", default="sim-careful",
-                    help="sim-naive | sim-careful | anthropic:<model> | openai:<model>")
+                    help="sim-naive | sim-careful | course | anthropic:<model> | openai:<model>")
     ap.add_argument("--judge", default=None, help="model spec for baseline (c); defaults to --agent")
     ap.add_argument("--variants", default=",".join(VARIANTS))
     ap.add_argument("--suites", default=",".join(SUITES))
     ap.add_argument("--tasks", default="data/tasks.jsonl")
     ap.add_argument("--limit", type=int, default=None, help="cap episodes per suite (use for LLM smoke runs)")
+    ap.add_argument("--faults-per", type=int, default=FAULTS_PER,
+                    help="feasible tasks per fault scenario (default: one per product category)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--trace", default=None, choices=["off", "console", "otlp", "langfuse"],
                     help="export OpenTelemetry spans (default: CG_TRACING env var, else off)")
     args = ap.parse_args(argv)
     tracing.setup(args.trace)
     out_dir = run_eval(args.agent, args.judge, [v.strip() for v in args.variants.split(",") if v.strip()],
-                       [s.strip() for s in args.suites.split(",")], args.limit, args.out, args.tasks)
+                       [s.strip() for s in args.suites.split(",")], args.limit, args.out, args.tasks,
+                       faults_per=args.faults_per)
     print((out_dir / "summary.md").read_text(encoding="utf-8"))
     return 0
 
