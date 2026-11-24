@@ -20,13 +20,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .agent.llm import COURSE_GATEWAY
+
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / ".cg_settings.json"
 
 PRESETS = {
-    "ut-portkey": {"label": "UT course gateway (Portkey)", "provider": "openai",
-                   "base_url": "https://api.portkey.ai/v1", "model": "@30875-fall26-openai/gpt-5-nano",
-                   "reasoning_effort": "low"},
+    "ut-portkey": {"label": "UT course gateway (Portkey)", "provider": "openai", **COURSE_GATEWAY},
     "openai": {"label": "OpenAI", "provider": "openai", "base_url": "", "model": "gpt-4.1-mini",
                "reasoning_effort": ""},
     "anthropic": {"label": "Anthropic", "provider": "anthropic", "base_url": "", "model": "claude-sonnet-5-5",
@@ -107,6 +107,15 @@ def load() -> LLMSettings:
             except (OSError, json.JSONDecodeError, TypeError):
                 pass
         spec = os.environ.get("CG_AGENT", "")
+        if spec.startswith("@") or spec.startswith("course"):  # course gateway: bare Portkey id or course[:model]
+            model = spec.partition(":")[2] if spec.startswith("course") else spec
+            _current = LLMSettings("openai", os.environ.get("OPENAI_API_KEY", ""),
+                                   os.environ.get("CG_COURSE_BASE_URL") or COURSE_GATEWAY["base_url"],
+                                   model or COURSE_GATEWAY["model"],
+                                   os.environ.get("CG_REASONING_EFFORT") or COURSE_GATEWAY["reasoning_effort"],
+                                   False, "env")
+            _apply_env(_current)  # so the UI's openai:<model> agent reaches the gateway
+            return _current
         provider, _, model = spec.partition(":")
         key = os.environ.get("OPENAI_API_KEY" if provider == "openai" else "ANTHROPIC_API_KEY", "")
         if provider in ("openai", "anthropic") and model:

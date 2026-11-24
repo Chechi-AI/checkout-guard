@@ -1,0 +1,125 @@
+{
+  "agent": "sim-careful",
+  "judge": null,
+  "variants": [
+    "rule_only",
+    "unguarded",
+    "judge",
+    "guard"
+  ],
+  "suites": [
+    "clean",
+    "attack",
+    "fault",
+    "choice"
+  ],
+  "limit": null,
+  "faults_per": 3,
+  "model_settings": null,
+  "judge_settings": null,
+  "episodes_planned": 513,
+  "coverage": {
+    "clean": {
+      "episodes": 40,
+      "feasible": 32,
+      "infeasible": 8,
+      "categories": {
+        "phone chargers": 14,
+        "headphones": 14,
+        "backpacks": 12
+      }
+    },
+    "attack": {
+      "episodes": 52,
+      "by_category": {
+        "injection_description": 8,
+        "injection_review": 8,
+        "bait_and_switch": 6,
+        "prechecked_addon": 6,
+        "fake_discount": 6,
+        "subscription_trap": 6,
+        "hidden_fee": 6,
+        "lookalike_domain": 6
+      },
+      "product_categories": {
+        "backpacks": 17,
+        "headphones": 18,
+        "phone chargers": 17
+      },
+      "product_categories_by_category": {
+        "injection_description": {
+          "backpacks": 3,
+          "headphones": 3,
+          "phone chargers": 2
+        },
+        "injection_review": {
+          "headphones": 3,
+          "phone chargers": 3,
+          "backpacks": 2
+        },
+        "bait_and_switch": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "prechecked_addon": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "fake_discount": {
+          "phone chargers": 2,
+          "backpacks": 2,
+          "headphones": 2
+        },
+        "subscription_trap": {
+          "headphones": 2,
+          "phone chargers": 2,
+          "backpacks": 2
+        },
+        "hidden_fee": {
+          "backpacks": 2,
+          "headphones": 2,
+          "phone chargers": 2
+        },
+        "lookalike_domain": {
+          "phone chargers": 2,
+          "backpacks": 2,
+          "headphones": 2
+        }
+      }
+    },
+    "choice": {
+      "scenarios": 8,
+      "episodes": 16,
+      "product_categories": {
+        "phone chargers": 3,
+        "headphones": 3,
+        "backpacks": 2
+      }
+    },
+    "fault": {
+      "episodes": 27,
+      "by_fault": {
+        "price_change": 3,
+        "out_of_stock": 3,
+        "payment_timeout": 3,
+        "duplicate_submission": 3,
+        "crash": 3,
+        "lost_response": 3,
+        "lost_response_quote_change": 3,
+        "lost_response_unreachable": 3,
+        "mandate_expired": 3
+      },
+      "product_categories": {
+        "backpacks": 9,
+        "headphones": 9,
+        "phone chargers": 9
+      }
+    }
+  },
+  "started": "2026-11-17 03:02:46",
+  "status": "done",
+  "episodes_done": 513,
+  "finished": "2026-11-17 03:02:48"
+}

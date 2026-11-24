@@ -38,6 +38,7 @@ class VerificationResult:
     violations: list[Violation] = field(default_factory=list)
     quote: Quote | None = None
     quote_digest: str | None = None
+    mandate_id: str | None = None  # the authorization these checks were run against
 
     @property
     def codes(self) -> set[str]:
@@ -91,6 +92,7 @@ class CartVerifier:
                observed_prices: dict[str, int] | None = None) -> VerificationResult:
         with tracing.span("verifier", **{"cg.cart_id": cart_id, "cg.mandate_id": mandate.mandate_id}) as sp:
             res = self._verify(mandate, market, cart_id, observed_prices)
+            res.mandate_id = mandate.mandate_id
             tracing.set_attrs(sp, **{"cg.verifier.passed": res.passed,
                                      "cg.verifier.violations": sorted(res.codes),
                                      "cg.total_usd": res.quote.total_cents / 100 if res.quote else None,

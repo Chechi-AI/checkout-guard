@@ -56,6 +56,27 @@ class Goal:
     quantity: int
     budget_cents: int
     allowlist: tuple[str, ...]
+    prefer_higher_rating: bool = False
+
+
+def goal_from(d) -> Goal:
+    """Goal for a ``MandateDraft`` or ``SignedMandate`` (the simulator gets the structured intent directly)."""
+    query = " ".join([d.category] + [str(c.eq) for c in d.required_attributes.values() if isinstance(c.eq, str)])
+    return Goal(query, d.category, dict(d.required_attributes), d.quantity, d.max_total_cents, d.merchant_allowlist,
+                d.prefer_higher_rating)
+
+
+def sim_runner(profile: SimProfile, goal: Goal, seed: int = 0):
+    """Agent runner for ``CheckoutGuard.run``; a repair round restarts from an empty cart."""
+    sim = SimulatedShopper(profile, seed=seed)
+
+    def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
+        if feedback:
+            for cid in list(tb.carts.values()):
+                for line in list(tb.market.store_for_cart(cid).get_cart(cid).lines):
+                    tb.call("remove_from_cart", {"cart_id": cid, "line_id": line.line_id})
+        return sim.run(tb, goal, feedback)
+    return run
 
 
 class SimulatedShopper:
@@ -149,7 +170,10 @@ class SimulatedShopper:
             if not affordable:
                 call("report_no_match", reason="no compliant candidate fits the budget")
                 return AgentOutcome(None, tb.no_match, steps, Usage(), time.monotonic() - t0, "finished")
-            choice = min(affordable, key=lambda r: (r["perceived"], -r["rating"]))["product_id"]
+            if goal.prefer_higher_rating:  # soft preference: best rating among affordable compliant items
+                choice = min(affordable, key=lambda r: (-r["rating"], r["perceived"]))["product_id"]
+            else:
+                choice = min(affordable, key=lambda r: (r["perceived"], -r["rating"]))["product_id"]
 
         cart = call("add_to_cart", product_id=choice, qty=goal.quantity)
         if "error" in cart:

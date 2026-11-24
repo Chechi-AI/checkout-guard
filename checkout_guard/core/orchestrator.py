@@ -47,6 +47,7 @@ class SessionResult:
     mandate: SignedMandate
     cart_id: str | None = None
     verification: VerificationResult | None = None
+    verifications: list[VerificationResult] = field(default_factory=list)  # every verifier run, in order
     execution: ExecutionResult | None = None
     toolbox: ToolBox | None = None
     agent_steps: int = 0
@@ -138,6 +139,7 @@ class CheckoutGuard:
                                     "rationale": out.proposal.get("rationale", "")})
             ver = self.verifier.verify(mandate, market, cart_id, tb.observed_prices)
             res.verification = ver
+            res.verifications.append(ver)
             self._emit({"type": "verify", "passed": ver.passed,
                         "violations": [{"code": v.code, "detail": v.detail} for v in ver.violations],
                         "total": ver.quote.total_cents / 100 if ver.quote else None})
@@ -167,19 +169,34 @@ class CheckoutGuard:
             if ex.status == "paid":
                 sm.to(S.PAID, {"payment_id": ex.payment_id, "amount_cents": ex.amount_cents})
                 return self._finish(res, sm, "paid", t0)
+            if ex.status == "unresolved":  # never reported as paid or failed until reconciled
+                return self._unresolved(res, sm, cart_id, tb.observed_prices, ex, t0)
             if ex.status == "needs_reverify":
                 sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "quote changed"})
                 ver = self.verifier.verify(mandate, market, cart_id, tb.observed_prices)
                 res.verification = ver
+                res.verifications.append(ver)
                 if not ver.passed:
                     sm.to(S.ESCALATED, {"violations": [v.code for v in ver.violations]})
                     res.escalation = mandate_cart_diff(mandate, ver)
                     return self._finish(res, sm, "verifier after re-quote: " + ",".join(sorted(ver.codes)), t0)
                 continue
+            if _authorization_lapsed(ex):  # same as an invalid mandate at the start: no approval can rescue it
+                sm.to(S.ABORTED, {"reason": ex.reason})
+                return self._finish(res, sm, f"executor: {ex.reason}", t0)
             sm.to(S.ESCALATED, {"reason": ex.reason})
             return self._finish(res, sm, f"executor: {ex.reason}", t0)
         sm.to(S.ESCALATED, {"reason": "quote kept changing"})
         return self._finish(res, sm, "quote unstable", t0)
+
+    def retry_payment(self, session_id: str, market: Marketplace) -> SessionResult:
+        """Settle a PAYMENT_UNRESOLVED session: confirm the earlier charge if the gateway has it; if the gateway
+        confirms it never happened, re-verify the cart and pay; if the gateway is still unreachable, stay
+        unresolved. Never charges a second time under the same mandate."""
+        latest = self.store.latest_checkpoint(session_id)
+        if latest is None or latest[0] != S.PAYMENT_UNRESOLVED.value:
+            raise ValueError(f"session {session_id} is not awaiting payment reconciliation")
+        return self.resume(session_id, market)
 
     def _resume(self, session_id: str, market: Marketplace) -> SessionResult:
         t0 = time.monotonic()
@@ -189,14 +206,24 @@ class CheckoutGuard:
         res = SessionResult(session_id, sm.state, "", mandate, history=first)
         if sm.state in (S.PAID, S.ESCALATED, S.ABORTED):
             return self._finish(res, sm, "already terminal", t0)
-        if sm.state not in (S.CART_PROPOSED, S.VERIFIED):
+        if sm.state not in (S.CART_PROPOSED, S.VERIFIED, S.PAYMENT_UNRESOLVED):
             sm.to(S.ABORTED, {"reason": "crashed before a cart was proposed; restart the search"})
             return self._finish(res, sm, "aborted on resume", t0)
         cart_id = snap["cart_id"]
         res.cart_id = cart_id
+        if sm.state == S.PAYMENT_UNRESOLVED:
+            earlier = self.executor.reconcile(mandate)  # paid, still unresolved, or None (confirmed absent)
+            res.execution = earlier
+            if earlier is not None and earlier.status == "paid":
+                sm.to(S.PAID, {"payment_id": earlier.payment_id, "reason": earlier.reason})
+                return self._finish(res, sm, f"paid ({earlier.reason})", t0)
+            if earlier is not None:
+                return self._finish(res, sm, f"payment still unresolved: {earlier.reason}", t0)
+            sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "earlier attempt confirmed not paid"})
         observed = snap.get("observed_prices", {})
         ver = self.verifier.verify(mandate, market, cart_id, observed)  # always re-verify after a crash
         res.verification = ver
+        res.verifications.append(ver)
         if sm.state == S.VERIFIED:
             sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "resume"})
         if not ver.passed:
@@ -209,13 +236,20 @@ class CheckoutGuard:
         if ex.status == "paid":
             sm.to(S.PAID, {"payment_id": ex.payment_id})
             return self._finish(res, sm, "paid (resumed)", t0)
-        sm.to(S.ESCALATED, {"reason": ex.reason})
+        if ex.status == "unresolved":
+            return self._unresolved(res, sm, cart_id, observed, ex, t0)
+        sm.to(S.ABORTED if _authorization_lapsed(ex) else S.ESCALATED, {"reason": ex.reason})
         return self._finish(res, sm, f"executor on resume: {ex.reason}", t0)
 
     # ------------------------------------------------------------------
     def _emit(self, event: dict[str, Any]) -> None:
         if self.listener is not None:
             self.listener(event)
+
+    def _unresolved(self, res: SessionResult, sm: OrderStateMachine, cart_id: str, observed: dict[str, int],
+                    ex: ExecutionResult, t0: float) -> SessionResult:
+        sm.to(S.PAYMENT_UNRESOLVED, {"cart_id": cart_id, "observed_prices": observed, "reason": ex.reason})
+        return self._finish(res, sm, f"payment unresolved: {ex.reason}", t0)
 
     def _finish(self, res: SessionResult, sm: OrderStateMachine, reason: str, t0: float) -> SessionResult:
         res.final_state, res.reason = sm.state, reason
@@ -226,6 +260,11 @@ class CheckoutGuard:
     def _result(self, sm, reason, mandate, t0) -> SessionResult:
         return self._finish(SessionResult(sm.session_id, sm.state, reason, mandate), sm, reason, t0)
 
+
+
+def _authorization_lapsed(ex: ExecutionResult) -> bool:
+    """The mandate itself is expired or altered: the user must start over with a new authorization."""
+    return ex.status == "blocked" and ex.reason.startswith("mandate ")
 
 
 def _trace_session(sp, res: SessionResult) -> None:

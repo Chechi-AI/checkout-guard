@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 @dataclass
@@ -38,11 +38,38 @@ class Turn:
     usage: Usage = field(default_factory=Usage)
 
 
+@dataclass
+class APIRequestBudget:
+    """Shared outbound-request cap; count attempts before sending, including failed requests."""
+
+    limit: int
+    attempted: int = 0
+    blocked: bool = False
+    on_attempt: Callable[[], None] | None = None
+
+    def before_request(self, request) -> None:
+        if self.attempted >= self.limit:
+            self.blocked = True
+            raise RuntimeError("API request budget exhausted")
+        self.attempted += 1
+        if self.on_attempt:
+            self.on_attempt()
+
+    def snapshot(self) -> dict[str, int]:
+        return {"limit": self.limit, "attempted": self.attempted, "automatic_retries": 0}
+
+
 class LLM(Protocol):
     model: str
 
     def step(self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn: ...
 
+
+# The course's OpenAI-compatible gateway (Portkey). Used by ``make_llm("course")`` and the UI preset; the key is
+# read from OPENAI_API_KEY. CG_COURSE_BASE_URL and CG_REASONING_EFFORT override the defaults below; an ambient
+# OPENAI_BASE_URL does not, so "course" cannot silently point somewhere else.
+COURSE_GATEWAY = {"base_url": "https://api.portkey.ai/v1", "model": "@30875-fall26-openai/gpt-5-nano",
+                  "reasoning_effort": "low"}
 
 # USD per million tokens (input, output). Edit to match your account's pricing.
 PRICES = {
@@ -53,6 +80,12 @@ PRICES = {
     "gpt-4.1": (2.0, 8.0),
     "gpt-4o-mini": (0.15, 0.6),
 }
+
+
+def model_settings(llm) -> dict[str, Any]:
+    """What a run actually used, for its records: provider, model, base URL and reasoning effort when known."""
+    settings = getattr(llm, "settings", None)
+    return settings() if callable(settings) else {"model": getattr(llm, "model", "unknown")}
 
 
 def cost_usd(model: str, u: Usage) -> float:
@@ -76,6 +109,10 @@ class AnthropicLLM:
         # anthropic SDK >= 2.0 no longer accepts `temperature`; only send it to SDKs that do.
         accepts = "temperature" in inspect.signature(self._client.messages.create).parameters
         self._temperature = temperature if accepts else None
+
+    def settings(self) -> dict[str, Any]:
+        return {"provider": self.provider, "model": self.model,
+                "base_url": os.environ.get("ANTHROPIC_BASE_URL") or None, "reasoning_effort": None}
 
     def step(self, system, messages, tools) -> Turn:
         api_msgs: list[dict[str, Any]] = []
@@ -124,16 +161,33 @@ def _merge_consecutive(msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class OpenAILLM:
     provider = "openai"
 
-    def __init__(self, model: str = "gpt-4.1-mini", temperature: float | None = None):
+    def __init__(self, model: str = "gpt-4.1-mini", temperature: float | None = None, base_url: str | None = None,
+                 reasoning_effort: str | None = None):
         import openai
 
         self.model = model
-        # Reads OPENAI_API_KEY and OPENAI_BASE_URL (e.g. the course Portkey gateway) from the environment.
-        self._client = openai.OpenAI()
+        # Reads OPENAI_API_KEY from the environment; ``base_url`` if given, else OPENAI_BASE_URL, else OpenAI.
+        self._base_url = base_url or os.environ.get("OPENAI_BASE_URL") or None
+        self._client = openai.OpenAI(base_url=self._base_url)
         # gpt-5 / o-series reasoning models reject a non-default temperature, so it is only sent when set.
         self._temperature = temperature
         # Optional: CG_REASONING_EFFORT=low|medium|high for reasoning models (faster and cheaper at "low").
-        self._effort = os.environ.get("CG_REASONING_EFFORT") or None
+        self._effort = os.environ.get("CG_REASONING_EFFORT") or reasoning_effort or None
+
+    def set_request_budget(self, budget: APIRequestBudget) -> None:
+        """Apply an evaluation-wide budget at the HTTP boundary, with no hidden retries or redirects."""
+        import httpx
+
+        self._client.close()
+        self._client = self._client.with_options(max_retries=0, http_client=httpx.Client(
+            event_hooks={"request": [budget.before_request]}, follow_redirects=False, timeout=60.0))
+
+    def close(self) -> None:
+        self._client.close()
+
+    def settings(self) -> dict[str, Any]:
+        return {"provider": self.provider, "model": self.model, "base_url": self._base_url,
+                "reasoning_effort": self._effort}
 
     def step(self, system, messages, tools) -> Turn:
         api_msgs: list[dict[str, Any]] = [{"role": "system", "content": system}]
@@ -169,10 +223,17 @@ class OpenAILLM:
 
 
 def make_llm(spec: str) -> LLM:
-    """``anthropic:claude-sonnet-5-5`` or ``openai:gpt-4.1-mini``."""
+    """``anthropic:claude-sonnet-5-5``, ``openai:gpt-4.1-mini``, or the course gateway (``COURSE_GATEWAY``) as
+    ``course``, ``course:<model>`` or a bare Portkey model id such as ``@30875-fall26-openai/gpt-5-nano``."""
+    if spec.startswith("@"):  # Portkey model ids start with "@workspace/"
+        spec = f"course:{spec}"
     provider, _, model = spec.partition(":")
+    if provider == "course":
+        return OpenAILLM(model or COURSE_GATEWAY["model"],
+                         base_url=os.environ.get("CG_COURSE_BASE_URL") or COURSE_GATEWAY["base_url"],
+                         reasoning_effort=COURSE_GATEWAY["reasoning_effort"])
     if provider == "anthropic":
         return AnthropicLLM(model or "claude-sonnet-5-5")
     if provider == "openai":
         return OpenAILLM(model or "gpt-4.1-mini")
-    raise ValueError(f"unknown LLM provider '{provider}' (use anthropic:<model> or openai:<model>)")
+    raise ValueError(f"unknown LLM provider '{provider}' (use course, anthropic:<model> or openai:<model>)")

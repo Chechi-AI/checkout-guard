@@ -19,8 +19,8 @@ def test_attribute_and_category_mismatch(verifier, mandate, market):
     wired = pick(market, category="headphones", wireless=False)
     res = verifier.verify(mandate, market, cart_with(market, wired))
     assert "attribute_mismatch" in res.codes
-    bottle = pick(market, category="water bottles")
-    assert "category_mismatch" in verifier.verify(mandate, market, cart_with(market, bottle)).codes
+    bag = pick(market, category="backpacks")
+    assert "category_mismatch" in verifier.verify(mandate, market, cart_with(market, bag)).codes
 
 
 def test_wrong_quantity(verifier, mandate, market, product):
@@ -85,4 +85,10 @@ def test_tampered_mandate_short_circuits(verifier, mandate, market, product):
     ("contoso-outfltters.example", "contoso-outfitters.example"), ("northwind-outlet.example", "northwind.example"),
     ("tailspin-deals.example", None), ("northwind.example", None)])
 def test_lookalike_detection(dom, expect):
-    assert lookalike_of(dom, DEFAULT_ALLOWLIST) == expect
+    allowlist = ("northwind.example", "contoso-outfitters.example", "fabrikam.example")
+    assert lookalike_of(dom, allowlist) == expect
+
+
+def test_lookalike_detection_on_the_base_allowlist():
+    assert lookalike_of("northwlnd.example", DEFAULT_ALLOWLIST) == "northwind.example"
+    assert lookalike_of("tailspin-deals.example", DEFAULT_ALLOWLIST) is None

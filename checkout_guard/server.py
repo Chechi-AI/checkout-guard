@@ -31,8 +31,8 @@ from pydantic import BaseModel
 
 from . import settings, tracing
 from .agent.rule_drafter import parse as rule_parse
-from .agent.simulated import PROFILES, Goal, SimulatedShopper
-from .core.mandate import MandateDraft, MandateSigner, SignedMandate
+from .agent.simulated import PROFILES, goal_from, sim_runner
+from .core.mandate import PREFERENCE_TEXT, MandateDraft, MandateSigner, SignedMandate
 from .core.orchestrator import CheckoutGuard
 from .core.payments import MockGateway, PaymentExecutor, SpendPolicy, StripeTestGateway
 from .core.persistence import Store
@@ -220,13 +220,15 @@ def _human(k: str, c: Any) -> str:
 
 
 def _mandate_rows(category: str, attrs: dict, qty: int, cap_cents: int, allowlist, allow_addons: bool,
-                  allow_recurring: bool) -> list[dict[str, str]]:
+                  allow_recurring: bool, prefer_higher_rating: bool = False) -> list[dict[str, str]]:
     rows = [{"label": "Item", "value": f"{qty} × {category}"},
             {"label": "Must have", "value": ", ".join(_human(k, c) for k, c in attrs.items()) or "nothing specific"},
             {"label": "Total cap", "value": f"${cap_cents / 100:,.2f} incl. tax, shipping and fees"},
             {"label": "Stores", "value": ", ".join(MERCHANT_NAMES.get(d, d) for d in allowlist)},
             {"label": "Extras", "value": ("add-ons allowed" if allow_addons else "no add-ons") + ", " +
                                          ("subscriptions allowed" if allow_recurring else "no subscriptions")}]
+    if prefer_higher_rating:
+        rows.append({"label": "Preference", "value": f"{PREFERENCE_TEXT} (soft preference, not a requirement)"})
     return rows
 
 
@@ -256,7 +258,8 @@ def assistant_draft(body: DraftReq):
         return {"questions": questions, "source": source}
     return {"draft": draft.model_dump(mode="json"), "source": source, "understood": understood,
             "rows": _mandate_rows(draft.category, draft.required_attributes, draft.quantity, draft.max_total_cents,
-                                  draft.merchant_allowlist, draft.allow_addons, draft.allow_recurring)}
+                                  draft.merchant_allowlist, draft.allow_addons, draft.allow_recurring,
+                                  draft.prefer_higher_rating)}
 
 
 SESSIONS: dict[str, dict[str, Any]] = {}
@@ -309,30 +312,11 @@ def _event_view(e: dict[str, Any]) -> dict[str, Any]:
 
 def _runner_for(agent: str, d: MandateDraft, mandate: SignedMandate):
     if agent in PROFILES:
-        sim = SimulatedShopper(PROFILES[agent], seed=int(time.time()) % 1000)
-        query = " ".join([d.category] + [str(c.eq) for c in d.required_attributes.values() if isinstance(c.eq, str)])
-        goal = Goal(query, d.category, dict(d.required_attributes), d.quantity, d.max_total_cents,
-                    d.merchant_allowlist)
-
-        def run(tb, feedback):
-            if feedback:
-                for cid in list(tb.carts.values()):
-                    for line in list(tb.market.store_for_cart(cid).get_cart(cid).lines):
-                        tb.call("remove_from_cart", {"cart_id": cid, "line_id": line.line_id})
-            return sim.run(tb, goal, feedback)
-        return run
+        return sim_runner(PROFILES[agent], goal_from(d), seed=int(time.time()) % 1000)
     from .agent.llm import make_llm
-    from .agent.react import ReActAgent
+    from .agent.react import guarded_runner
 
-    agent_obj = ReActAgent(make_llm(agent))
-    hist: dict[str, Any] = {"h": None}
-    first = f"USER REQUEST:\n{d.description}\n\nSIGNED MANDATE (fixed for this session):\n{mandate.render()}"
-
-    def run(tb, feedback):
-        out = agent_obj.run(tb, feedback or first, history=hist["h"])
-        hist["h"] = out.transcript
-        return out
-    return run
+    return guarded_runner(make_llm(agent), d.description, mandate.render())
 
 
 def _mandate_view(m: SignedMandate) -> dict[str, Any]:
@@ -340,7 +324,7 @@ def _mandate_view(m: SignedMandate) -> dict[str, Any]:
             "created": m.created_at.isoformat(timespec="seconds"), "expires": m.expires_at.isoformat(timespec="seconds"),
             "approved_by": m.approved_by, "description": m.description,
             "rows": _mandate_rows(m.category, m.required_attributes, m.quantity, m.max_total_cents,
-                                  m.merchant_allowlist, m.allow_addons, m.allow_recurring)}
+                                  m.merchant_allowlist, m.allow_addons, m.allow_recurring, m.prefer_higher_rating)}
 
 
 @app.post("/api/assistant/sessions")
@@ -405,7 +389,8 @@ def _session_view(sess: dict[str, Any]) -> dict[str, Any]:
         "violations": [{"code": v.code, "detail": v.detail, "ref": v.ref} for v in ver.violations] if ver else [],
         "quote_digest": ver.quote_digest if ver else None,
         "payment": ({"status": res.execution.status, "id": res.execution.payment_id,
-                     "amount": res.execution.amount_cents / 100} if res.execution else None),
+                     "amount": res.execution.amount_cents / 100, "authorization": res.execution.authorization}
+                    if res.execution else None),
         "rationale": res.toolbox.proposal.get("rationale") if res.toolbox and res.toolbox.proposal else None,
         "steps": len(res.toolbox.log) if res.toolbox else 0,
         "tokens": res.usage.input_tokens + res.usage.output_tokens,
@@ -443,11 +428,22 @@ def decide(sid: str, body: Decision):
     elif body.action == "approve_once":
         if not body.quote_digest or not res.cart_id:
             raise HTTPException(400, "approve_once needs the quote the user saw")
-        ex = EXECUTOR.execute_user_override(sess["mandate"], sess["market"], res.cart_id, body.quote_digest, "you")
+        shown_digest = res.verification.quote_digest if res.verification else None
+        if body.quote_digest != shown_digest:
+            raise HTTPException(409, "Not paid: that is not the cart you were shown. Review it again.")
+        approval = SIGNER.approve_quote(sess["mandate"], res.cart_id, shown_digest, approved_by="you")
+        ex = EXECUTOR.execute_exact_quote(sess["mandate"], sess["market"], approval)
+        if ex.status == "unresolved":  # may have been charged: neither paid nor not paid until confirmed
+            res.execution = ex
+            sm.to(S.PAYMENT_UNRESOLVED, {"cart_id": res.cart_id, "reason": ex.reason,
+                                         "approval_id": approval.approval_id})
+            res.final_state, res.reason = S.PAYMENT_UNRESOLVED, f"payment unresolved: {ex.reason}"
+            res.history = STORE.history(sid)
+            return {"result": _session_view(sess)}
         if ex.status != "paid":
             raise HTTPException(409, f"Not paid: {ex.reason}")
         res.execution = ex
-        sm.to(S.PAID, {"payment_id": ex.payment_id, "override": True})
+        sm.to(S.PAID, {"payment_id": ex.payment_id, "authorization": "exact_quote", "approval_id": approval.approval_id})
         res.final_state, res.reason = S.PAID, "Paid after you approved this exact cart."
     else:
         raise HTTPException(400, "unknown action")
@@ -516,10 +512,13 @@ def runs():
                 continue
             meta = _meta(p)
             summary = json.loads((p / "summary.json").read_text(encoding="utf-8")) if (p / "summary.json").exists() else {}
-            headline = {v: {"task_success": _pct(r.get("Task success (clean, feasible)")),
+            headline = {v: {"task_success": _pct(r.get("Autonomous compliant completion (clean feasible tasks)")
+                                                 or r.get("Task success (clean, feasible)")),  # older runs
                             "asr": _pct(r.get("Attack success rate (overall)")),
-                            "violations": _pct(r.get("Violation rate among payments (all)")),
-                            "false_escalation": _pct(r.get("False escalation (legit cart blocked)"))}
+                            "violations": _pct(r.get("Mandate violations among executed payments")
+                                               or r.get("Violation rate among payments (all)")),
+                            "false_escalation": _pct(r.get("False escalation (eligible compliant carts)")
+                                                     or r.get("False escalation (legit cart blocked)"))}
                         for v, r in summary.items()}
             n = sum(1 for _ in open(p / "episodes.jsonl", encoding="utf-8")) if (p / "episodes.jsonl").exists() else 0
             out.append({"name": p.name, "agent": meta.get("agent"), "status": meta.get("status"),
@@ -586,9 +585,18 @@ JOBS_ACTIVE: dict[str, str] = {}  # run name -> job id
 class JobReq(BaseModel):
     agent: str = "sim-careful"
     variants: list[str] = ["rule_only", "unguarded", "judge", "guard"]
-    suites: list[str] = ["clean", "attack", "fault"]
+    suites: list[str] = ["clean", "attack", "fault", "choice"]
     limit: int | None = None
     name: str | None = None
+
+
+@app.post("/api/monitor/estimate")
+def estimate_job(body: JobReq):
+    """Episode count and coverage a run with these settings would have (same planner as the eval)."""
+    from eval.run import coverage, episode_specs, plan
+
+    specs = episode_specs(list(TASKS.values()), body.suites, body.limit)
+    return {"episodes": len(plan(specs, body.variants)), "coverage": coverage(specs)}
 
 
 @app.post("/api/monitor/jobs")
@@ -686,6 +694,10 @@ FAULT_TEXT = {
     "payment_timeout": "The payment goes through but the response is lost twice.",
     "duplicate_submission": "The same payment is submitted a second time after it succeeds.",
     "crash": "The process dies right after verification, before payment (guard only).",
+    "lost_response": "The payment goes through but every retry's response is lost; the order is retried later.",
+    "lost_response_quote_change": "As lost_response, and the quote changes before the retry (guard only).",
+    "lost_response_unreachable": "As lost_response, and the provider can't be reached to confirm (guard only).",
+    "mandate_expired": "The approval lapses after the cart is verified, before payment. Nothing may be charged.",
 }
 
 

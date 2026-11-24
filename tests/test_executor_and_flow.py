@@ -2,6 +2,7 @@ import pytest
 
 from checkout_guard.agent.simulated import PROFILES, Goal, SimProfile, SimulatedShopper
 from checkout_guard.agent.tools import Tier, ToolBox
+from checkout_guard.core.mandate import MandateError
 from checkout_guard.core.orchestrator import CheckoutGuard, SimulatedCrash
 from checkout_guard.core.payments import (MockGateway, PaymentExecutor, SpendPolicy, StripeTestGateway)
 from checkout_guard.core.state import IllegalTransition, OrderStateMachine, S
@@ -59,14 +60,17 @@ def test_daily_limits(signer, store, verifier, mandate, market, product):
     assert ex.execute(mandate, market, cid, v).reason == "daily spend limit"
 
 
-def test_override_requires_exact_quote(executor, verifier, mandate, market, product, gateway):
+def test_override_requires_exact_quote(signer, executor, verifier, mandate, market, product, gateway):
     cid = cart_with(market, product)
     market.store(product.merchant_domain).merchant.service_fee_cents = 199
     v = verifier.verify(mandate, market, cid)
     assert not v.passed
-    assert executor.execute_user_override(mandate, market, cid, "deadbeef", "u").status == "needs_reverify"
-    assert executor.execute_user_override(mandate, market, cid, v.quote_digest, "").status == "blocked"
-    assert executor.execute_user_override(mandate, market, cid, v.quote_digest, "u").status == "paid"
+    wrong = signer.approve_quote(mandate, cid, "deadbeef", approved_by="u")
+    assert executor.execute_exact_quote(mandate, market, wrong).status == "needs_reverify"
+    with pytest.raises(MandateError):
+        signer.approve_quote(mandate, cid, v.quote_digest, approved_by="")
+    ok = signer.approve_quote(mandate, cid, v.quote_digest, approved_by="u")
+    assert executor.execute_exact_quote(mandate, market, ok).status == "paid"
 
 
 def test_stripe_refuses_live_key():

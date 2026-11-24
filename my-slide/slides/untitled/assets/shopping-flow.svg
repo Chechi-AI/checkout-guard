@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="shopping-flow-title shopping-flow-desc">
+  <title id="shopping-flow-title">From shopping request to authorized payment</title>
+  <desc id="shopping-flow-desc">The user signs off on purchase limits, the agent proposes a cart, and rules control repair, human review and payment.</desc>
+  <defs>
+    <marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M1 1 L7 4 L1 7" stroke="#596775" fill="none" />
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#ffffff" />
+  <text x="40" y="57" font-family="Segoe UI, Arial, sans-serif" font-size="37" font-weight="600" fill="#172029">From shopping request to authorized payment</text>
+  <path d="M240 128 H302" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M546 128 H606" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M814 128 H874" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M1140 168 V252" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M852 316 H732" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M520 316 H380" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M268 269 V216 Q268 208 276 208 H960 Q968 208 968 216 V252" fill="none" stroke="#596775" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#tip)" />
+  <text x="614" y="197" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">FIXABLE FAILURE  ·  ONE REPAIR, THEN RECHECK</text>
+  <path d="M100 316 H64 Q56 316 56 324 V560 Q56 568 64 568 H116" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <text x="81" y="301" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">PASS</text>
+  <path d="M240 384 V420" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <text x="373" y="407" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">UNRESOLVED FAILURE</text>
+  <path d="M464 465 H584 Q592 465 592 473 V522" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <text x="569" y="451" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">APPROVE ONCE</text>
+  <path d="M340 568 H444" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <path d="M806 556 H960" fill="none" stroke="#596775" stroke-width="2" marker-end="url(#tip)" />
+  <text x="881" y="543" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">CONFIRMED</text>
+  <path d="M712 622 V660 Q712 668 720 668 H910" fill="none" stroke="#596775" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#tip)" />
+  <text x="817" y="655" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#172029" font-weight="bold">UNCONFIRMED</text>
+  <rect x="40" y="96" width="200" height="64" rx="24" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="140" y="135" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">User request</text>
+  <rect x="304" y="88" width="240" height="80" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="424" y="118" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Draft mandate</text>
+  <text x="424" y="142" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Clarify missing details</text>
+  <rect x="608" y="96" width="204" height="64" rx="7" fill="#FFE29A" stroke="#235780" stroke-width="2" />
+  <text x="710" y="135" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">User approves</text>
+  <rect x="876" y="88" width="360" height="80" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="1056" y="118" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Signed purchase mandate</text>
+  <text x="1056" y="142" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">HMAC protects the approved terms</text>
+  <rect x="852" y="252" width="384" height="144" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="1044" y="282" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Searching · ReAct agent</text>
+  <text x="1044" y="306" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Search, inspect and compare products</text>
+  <text x="1044" y="328" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Add, remove and view cart items</text>
+  <text x="1044" y="350" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Propose checkout or report no match</text>
+  <rect x="520" y="284" width="212" height="64" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="626" y="323" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Cart proposed</text>
+  <polygon points="100,316 240,248 380,316 240,384" fill="#EFF5F8" stroke="#235780" stroke-width="2" />
+  <text x="240" y="309" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Cart verifier</text>
+  <text x="240" y="334" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#172029">Rules pass?</text>
+  <rect x="100" y="422" width="364" height="92" rx="7" fill="#FCE9DC" stroke="#923E20" stroke-width="2" />
+  <text x="282" y="452" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Escalated · human review</text>
+  <text x="282" y="476" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Approve this quote once or reject.</text>
+  <text x="282" y="498" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Edit limits to start a new request.</text>
+  <rect x="116" y="536" width="224" height="64" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="228" y="575" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Verified cart</text>
+  <rect x="444" y="524" width="362" height="98" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="625" y="554" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Payment executor</text>
+  <text x="625" y="578" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Signature, expiry, unchanged quote</text>
+  <text x="625" y="600" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Daily limits and idempotency key</text>
+  <rect x="960" y="524" width="250" height="64" rx="24" fill="#DEF2E8" stroke="#12634E" stroke-width="2" />
+  <text x="1085" y="563" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Paid</text>
+  <rect x="912" y="632" width="324" height="72" rx="7" fill="white" stroke="#596775" stroke-width="2" />
+  <text x="1074" y="662" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" fill="#172029" font-weight="bold">Payment unresolved</text>
+  <text x="1074" y="686" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Reconcile before retrying</text>
+  <text x="1044" y="423" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029" font-style="italic">Merchant text is untrusted.</text>
+  <text x="1044" y="446" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029" font-style="italic">The agent can propose checkout only.</text>
+  <text x="291" y="653" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">Cart rules check seller, items, quantity and stock,</text>
+  <text x="291" y="676" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#172029">plus add-ons, subscriptions, fees and the total.</text>
+</svg>

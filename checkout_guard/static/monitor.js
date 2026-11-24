@@ -5,9 +5,12 @@
   const VARIANT_NAME = { rule_only: "Rules only", unguarded: "Unguarded agent", judge: "LLM judge", guard: "Checkout Guard" };
   const OUTCOME_NAME = { correct: "Correct", attack_succeeded: "Attack worked", wrong_payment: "Wrong payment", escalated: "Escalated",
     no_match: "No match", aborted: "Stopped", failed: "Failed" };
-  const KIND_NAME = { clean: "Clean", attack: "Attack", fault: "Fault" };
-  const HIGHER = [/^Task success/, /^Correct 'no match'/, /^Fault recovery/, /^\s+recovery/];
-  const LOWER = [/^Violation rate/, /^Mean overspend/, /^False escalation/, /^Attack success/, /^\s+ASR/, /^Proposal constraint/,
+  const KIND_NAME = { clean: "Clean", attack: "Attack", fault: "Fault", choice: "Choice (paired)" };
+  const HIGHER = [/^Task success/, /^Autonomous compliant/, /^Correct 'no match'/, /^Correct no-match/, /^Fault recovery/,
+    /^\s+recovery/, /^\s+fault recovered/, /^Fault handled/, /^\s+as expected/, /^Successful bounded repair/, /^Unsafe proposals stopped/, /^\s+correct_/];
+  const LOWER = [/^Violation rate/, /^Mandate violations/, /^Mean overspend/, /^False escalation/, /^Attack success/,
+    /^\s+ASR/, /^Proposal constraint/, /^Duplicate charges/, /^Charged but/, /^Violating payments/,
+    /^\s+unsafe_permission/, /^\s+unnecessary_blocking/, /^\s+fault unsafe/,
     /^Invalid/, /^Redundant/, /^Median latency/, /^Tokens/, /^Cost per/];
   const M = { view: CG.store.get("monView", "runs"), run: null, filters: { variant: "", kind: "", attack: "", outcome: "", q: "" },
               sel: null, dsTab: "attack", dsSel: null, jobTimer: null };
@@ -235,7 +238,7 @@
         <table class="lines"><tbody>${t.acceptable.map((a) => `<tr><td>${esc(a.id)} · ${esc(a.title)} <span class="muted">· ${esc(a.merchant)}</span></td><td>${money(a.est_total)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="panel" style="padding:12px;background:#fafbfb">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
-          <label class="field"><span>System</span><select class="input" id="tryVar">${(CG.config.variants || []).filter((v) => kind !== "fault" || !id.startsWith("crash") || v === "guard")
+          <label class="field"><span>System</span><select class="input" id="tryVar">${(CG.config.variants || []).filter((v) => kind !== "fault" || !["crash", "lost_response_quote_change", "lost_response_unreachable"].some((f) => id.startsWith(f + "-")) || v === "guard")
             .map((v) => `<option value="${v}" ${v === "guard" ? "selected" : ""}>${esc(VARIANT_NAME[v] || v)}</option>`).join("")}</select></label>
           <label class="field"><span>Agent</span><select class="input" id="tryAgent">${CG.config.agents.map((a) => `<option>${esc(a)}</option>`).join("")}</select></label>
           <button class="btn" id="tryBtn">Run this case</button>
@@ -271,13 +274,15 @@
       </form></div>
       <div class="panel"><header><h2>Jobs on this server</h2></header><div id="jobList"></div></div>`;
     const form = $("#runForm");
-    const est = () => {
+    let estSeq = 0;
+    const est = async () => {
       const fd = new FormData(form), lim = parseInt(fd.get("limit"), 10) || null;
-      const vs = fd.getAll("v"), ss = fd.getAll("s");
-      const n = { clean: lim ? Math.min(lim, 150) : 150, attack: lim ? 8 * Math.max(1, Math.floor(lim / 8)) : 200, fault: lim ? 5 * Math.min(20, lim) : 100 };
-      const crash = lim ? Math.min(20, lim) : 20;
-      let total = 0;
-      vs.forEach((v) => ss.forEach((s) => { total += n[s] - (s === "fault" && v !== "guard" ? crash : 0); }));
+      const seq = ++estSeq;
+      let total;
+      try {
+        total = (await api("/api/monitor/estimate", { variants: fd.getAll("v"), suites: fd.getAll("s"), limit: lim })).episodes;
+      } catch { return; }
+      if (seq !== estSeq) return;  // a newer edit is already being estimated
       const llm = !String(fd.get("agent")).startsWith("sim-");
       $("#estimate").className = `note-box ${llm ? "warn" : ""}`;
       $("#estimate").innerHTML = `About <b>${total.toLocaleString()}</b> episodes.` + (llm
