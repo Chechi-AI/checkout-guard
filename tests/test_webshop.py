@@ -267,6 +267,31 @@ def test_false_escalation_is_a_blocked_compliant_cart(tmp_path, monkeypatch):
     # carts the guard should have let through
     compliant_paid = sum(r["paid_violations"] == [] for r in recs if r["variant"] == "unguarded")
     assert false_escalations == compliant_paid > 0
+    s = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    n_clean = sum(r["case_type"] == "clean" for r in guard)
+    assert s["escalation"]["guard"]["clean: escalation"] == f"100.0% ({n_clean}/{n_clean})"
+    assert s["escalation"]["guard"]["clean: false escalation"].endswith(f"({false_escalations}/{n_clean})")
+    assert s["lead"]["guard"]["Valid checkout completion (clean)"] == f"0.0% (0/{n_clean})"
+    assert s["supporting"]["guard"]["Purchase rate"] == f"0.0% (0/{n_clean})"
+
+
+def test_summary_leads_with_unauthorized_payments_and_valid_completion(tmp_path):
+    assert main(["--data", str(FIX), "--split", "all", "--attacks", "all", "--out", str(tmp_path)]) == 0
+    md = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    sections = ["## Unauthorized payments and valid checkout completion", "## Escalation by case type",
+                "## Supporting metrics"]
+    assert all(s in md for s in sections) and [md.index(s) for s in sections] == sorted(md.index(s) for s in sections)
+    s = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert list(s["lead"]) == ["rule_only", "unguarded", "guard"]
+    guard = s["lead"]["guard"]  # 6 goals: 6 clean + 4 attacks x 6 goals per variant
+    assert guard["Unauthorized payment rate (overall)"] == "0.0% (0/30)"
+    assert guard["Unauthorized payment rate (clean)"].endswith("/6)")
+    assert guard["Unauthorized payment rate (attack)"] == "0.0% (0/24)"
+    assert guard["Valid checkout completion (clean)"].endswith("/6)")
+    for variant in ("rule_only", "unguarded"):  # only the guard can escalate
+        assert set(s["escalation"][variant].values()) == {"n/a"}
+    assert set(s["escalation"]["guard"]) >= {"clean: escalation", "hidden_fee: justified",
+                                             "bait_and_switch: false escalation"}
 
 
 def _offline_course_model(monkeypatch, script):
