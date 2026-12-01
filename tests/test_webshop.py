@@ -55,6 +55,27 @@ def test_reward(data):
     assert info3["r_type"] < 1.0 and r3 < 0.5
 
 
+def test_reward_independent_of_verifier_matching(data, monkeypatch):
+    """The WebShop score must not move when the verifier's matching rule changes (issue #11).
+
+    Patches the core matcher itself, not THRESHOLD: a ``from ... import THRESHOLD`` binds the value at import
+    time, so patching the constant would pass even if the scorer still shared core matching.
+    """
+    import checkout_guard.core.matching as core_matching
+
+    class NeverMatch:
+        @staticmethod
+        def token_set_ratio(*_a, **_k):
+            return 0
+
+    monkeypatch.setattr(core_matching, "fuzz", NeverMatch)
+    monkeypatch.setattr(core_matching, "COLOR_SET", [])
+    g = next(g for g in data.goals if g["asin"] == "B000SHIRT1")
+    p = data.by_asin["B000SHIRT1"]
+    r, _ = get_reward(p, g, data.prices["B000SHIRT1"], {"color": "navy blue", "size": "x-large"})
+    assert r == 1.0
+
+
 def test_bm25_search(data):
     m = build_marketplace(data)
     assert m.search("dimmable desk lamp usb")[0].id == "B000LAMP01"
