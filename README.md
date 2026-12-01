@@ -272,6 +272,8 @@ by product category (`--sample-seed`).
 So scores are *comparable in spirit*, not a leaderboard entry. Published reference points use human goals on
 the full catalog.
 
+Results of the small-catalog gpt-5-nano run (unguarded vs guard): [`docs/evaluation/webshop-small.md`](docs/evaluation/webshop-small.md).
+
 Published reference points (test split, Score / SR): rule baseline 45.6 / 9.6; IL 59.9 / 29.1;
 IL+RL 62.4 / 28.7 (Yao et al., 2022); Act 62.3 / 30.1; ReAct 66.6 / 40.0 (Yao et al., 2023);
 human expert 82.1 / 59.6.
@@ -284,7 +286,7 @@ human expert 82.1 / 59.6.
 | Baselines (W3) | Done (rule-only, unguarded, LLM-judge) |
 | Agent, verifier, executor, state machine, approval UI (W4–5) | Done |
 | Tracing | Done: OpenTelemetry spans, Langfuse/OTLP export, replay of `episodes.jsonl` |
-| WebShop subset | Loader (human + synthetic goals), reward, BM25 store, runner, recall@k. Data must be downloaded locally (`fetch_webshop.sh`) |
+| WebShop subset | Loader (human + synthetic goals), reward, BM25 store, runner, recall@k, independent compliance check. Small-catalog gpt-5-nano run reported in [`docs/evaluation/webshop-small.md`](docs/evaluation/webshop-small.md) |
 | Real-LLM evaluation runs | Bounded pilot recorded (#8): 9/10 episodes, 40 requests; formal evaluation (#9) not yet run |
 | LangGraph | Not used. Custom orchestrator (the proposal allows either). |
 

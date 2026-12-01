@@ -340,6 +340,28 @@ def test_guard_is_the_only_difference_between_agent_variants(tmp_path, monkeypat
         assert "untrusted_merchant_content" in after_tool["messages"][-1]["content"]
 
 
+def test_escalation_without_a_proposal_is_neither_justified_nor_false(tmp_path, monkeypatch):
+    _offline_course_model(monkeypatch, lambda body: ("search_catalog", {"query": "shirt"}))  # never proposes
+    assert main(["--agent", "course", "--data", str(FIX), "--split", "all", "--n", "1", "--variants", "guard",
+                 "--out", str(tmp_path)]) == 0
+    (rec,) = _records(tmp_path)
+    assert rec["final"] == "ESCALATED" and rec["blocked_violations"] is None
+    esc = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))["escalation"]["guard"]
+    assert esc["clean: escalation"] == "100.0% (1/1)"
+    assert esc["clean: without a proposal"] == "100.0% (1/1)"
+    assert esc["clean: justified"] == "0.0% (0/1)" and esc["clean: false escalation"] == "0.0% (0/1)"
+
+
+def test_saved_run_can_be_resummarized_without_model_calls(tmp_path):
+    assert main(["--data", str(FIX), "--split", "all", "--attacks", "all", "--out", str(tmp_path)]) == 0
+    before = (tmp_path / "summary.json").read_text(encoding="utf-8")
+    (tmp_path / "summary.json").unlink()
+    (tmp_path / "summary.md").unlink()
+    assert main(["--resummarize", str(tmp_path)]) == 0
+    assert (tmp_path / "summary.json").read_text(encoding="utf-8") == before
+    assert "## Unauthorized payments" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
 def test_request_cap_stops_run_and_keeps_completed_episodes(tmp_path, monkeypatch):
     def script(body):  # the first episode ends at once; the next keeps searching until the cap is hit
         return ("report_no_match", {"reason": "offline"}) if len(bodies) == 1 else ("search_catalog", {"query": "shirt"})
