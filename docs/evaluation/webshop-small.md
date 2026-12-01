@@ -164,7 +164,7 @@ python -m eval.webshop.run --resummarize results/webshop-gpt5nano-synthetic   # 
 
 Each run's `meta.json` (settings, request counts) and `summary.json` are committed under
 [`webshop-small/`](webshop-small/). The raw episode records (`episodes.jsonl`, about 1.3 MB with tool traces)
-stay local under `results/`, which git ignores.
+stay local under `results/`; git ignores episode records.
 
 ## Limitations
 
