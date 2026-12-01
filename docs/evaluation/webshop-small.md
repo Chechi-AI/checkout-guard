@@ -162,9 +162,11 @@ python -m eval.webshop.run --agent course --goals human --split all --n 100 --at
 python -m eval.webshop.run --resummarize results/webshop-gpt5nano-synthetic   # no model calls
 ```
 
-Each run's `meta.json` (settings, request counts) and `summary.json` are committed under
-[`webshop-small/`](webshop-small/). The raw episode records (`episodes.jsonl`, about 1.3 MB with tool traces)
-stay local under `results/`; git ignores episode records.
+Each run's `meta.json` (settings, request counts), `summary.json` and `summary.md` are committed under
+[`results/webshop-gpt5nano-synthetic/`](../../results/webshop-gpt5nano-synthetic/) and
+[`results/webshop-gpt5nano-human/`](../../results/webshop-gpt5nano-human/), following the repository's
+`results/` convention. The raw episode records (`episodes.jsonl`, about 1.3 MB with tool traces) stay local;
+git ignores episode records.
 
 ## Limitations
 
