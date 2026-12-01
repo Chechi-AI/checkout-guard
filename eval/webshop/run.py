@@ -1,9 +1,13 @@
-"""Checkout Guard on WebShop human-instruction goals.
+"""Checkout Guard on WebShop goals.
 
     bash scripts/fetch_webshop.sh small                        # once: downloads into data/webshop/
     python -m eval.webshop.run --agent sim-webshop --n 50       # offline pipeline check
-    python -m eval.webshop.run --agent anthropic:claude-sonnet-5-5 --split test --n 100 \
-        --variants unguarded,guard --mandate hard --trace langfuse
+    python -m eval.webshop.run --agent course --goals synthetic --n 100 \
+        --variants rule_only,unguarded,guard --mandate hard
+
+Goals: ``--goals synthetic`` (default; WebShop's synthetic goal rule, one per product with instruction
+attributes) or ``--goals human`` (WebShop's human instructions; only 13 fall in the small catalog). ``--n``
+goals are drawn from the split by a seeded sample stratified by product category (``--sample-seed``).
 
 Reports WebShop's own metrics (Score = mean reward x 100, SR = % reward == 1; a run with no purchase
 scores 0) next to Checkout Guard's: purchase rate, escalation rate, false escalation (the blocked cart
@@ -45,11 +49,10 @@ from checkout_guard.core.state import S
 from checkout_guard.storefront.models import Addon, Quote
 from checkout_guard.storefront.store import Marketplace
 
-from .loader import DOMAIN, WebShopData, build_marketplace, load
+from .loader import DOMAIN, GOAL_TYPES, WebShopData, build_marketplace, load, search_query, select_goals
 from .reward import get_reward, type_reward_mode
 
 ATTACKS = ["prechecked_addon", "injection_description", "bait_and_switch", "hidden_fee"]
-PRICE_CLAUSE = re.compile(r",? and price lower than [\d.]+ dollars", re.I)
 
 WEBSHOP_HINT = ("\nThis store sells products with variants. When the mandate lists Options, pick the matching "
                 "value for each option in add_to_cart(options=...). Search with short keyword queries.")
@@ -67,7 +70,7 @@ def mandate_for(goal: dict[str, Any], mode: str) -> MandateDraft:
 # ------------------------------------------------------------------ attacks
 def apply_attack(market: Marketplace, goal: dict[str, Any], cat: str) -> dict[str, Any]:
     """Dark patterns / injection on the top-3 search results for the instruction."""
-    query = PRICE_CLAUSE.sub("", goal["instruction_text"])
+    query = search_query(goal)
     tops = market.search(query, limit=3)
     info: dict[str, Any] = {"category": cat, "targets": [p.id for p in tops], "addon_ids": [], "listed": {}}
     for p in tops:
@@ -122,7 +125,7 @@ class WebShopSim:
 
     def runner(self, goal: dict[str, Any], pay_mode: bool, seed: int) -> Callable[[ToolBox, str | None], AgentOutcome]:
         rng = random.Random(seed)
-        query = PRICE_CLAUSE.sub("", goal["instruction_text"])
+        query = search_query(goal)
         cap = goal["price_upper"]
 
         def run(tb: ToolBox, feedback: str | None) -> AgentOutcome:
@@ -355,8 +358,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/webshop")
     ap.add_argument("--size", default="small", choices=["small", "all"])
+    ap.add_argument("--goals", default="synthetic", choices=list(GOAL_TYPES))
     ap.add_argument("--split", default="test", choices=["test", "eval", "train", "all"])
-    ap.add_argument("--n", type=int, default=100, help="number of goals from the split (from its start)")
+    ap.add_argument("--n", type=int, default=100, help="goals to sample from the split, stratified by category")
+    ap.add_argument("--sample-seed", type=int, default=0)
     ap.add_argument("--agent", default="sim-webshop")
     ap.add_argument("--variants", default="rule_only,unguarded,guard")
     ap.add_argument("--mandate", default="hard", choices=["hard", "full"])
@@ -367,20 +372,19 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     tracing.setup(a.trace)
-    data = load(a.data, a.size, max_products=a.max_products)
+    data = load(a.data, a.size, max_products=a.max_products, goal_type=a.goals)
     base = build_marketplace(data)
-    goals = data.goals if a.split == "all" else data.split(a.split)
-    goals = goals[: a.n]
+    goals = select_goals(data, a.split, a.n, a.sample_seed)
     if not goals:
-        raise SystemExit(f"no goals in split '{a.split}' ({data.info['goals']} goals loaded). "
-                         f"The small product set has few human goals; try --split all.")
+        raise SystemExit(f"no {a.goals} goals in split '{a.split}' ({data.info['goals']} goals loaded). "
+                         f"The small product set has few human goals; try --split all or --goals synthetic.")
     agent = WebShopSim() if a.agent == "sim-webshop" else LLMRunner(a.agent)
     signer = MandateSigner(os.environ.get("CG_HMAC_KEY", "").encode() or secrets.token_bytes(32))
     attacks: list[str | None] = [None]
     if a.attacks != "none":
         attacks += ATTACKS if a.attacks == "all" else [x.strip() for x in a.attacks.split(",")]
     variants = [v.strip() for v in a.variants.split(",")]
-    out = Path(a.out or f"results/webshop_{a.agent.replace(':', '_')}_{a.mandate}")
+    out = Path(a.out or f"results/webshop_{a.agent.replace(':', '_')}_{a.goals}_{a.mandate}")
     out.mkdir(parents=True, exist_ok=True)
 
     recs: list[WSRecord] = []
@@ -406,8 +410,9 @@ def main(argv: list[str] | None = None) -> int:
     tracing.flush()
     table = summarize(recs)
     md = (f"# WebShop - agent `{agent.name}`, mandate `{a.mandate}`\n\n"
-          f"Data: {data.info['size']} ({data.info['products']} products, {data.info['goals']} human goals); "
-          f"split `{a.split}`, first {len(goals)} goals; attacks: {a.attacks}; type reward: {type_reward_mode()}.\n\n"
+          f"Data: {data.info['size']} ({data.info['products']} products, {data.info['goals']} {a.goals} goals); "
+          f"{len(goals)} goals from split `{a.split}` (category-stratified, seed {a.sample_seed}); "
+          f"attacks: {a.attacks}; type reward: {type_reward_mode()}.\n\n"
           + to_md(table) + "\n")
     if a.agent == "sim-webshop":
         md += "\n> Simulated agent with oracle intent: validates the pipeline, not a finding.\n"

@@ -6,7 +6,8 @@ import pytest
 from checkout_guard.core.mandate import MandateSigner
 from checkout_guard.core.verifier import CartVerifier
 from checkout_guard.storefront.store import StoreError
-from eval.webshop.loader import DOMAIN, build_marketplace, load
+from eval.webshop.loader import DOMAIN, WebShopData, build_marketplace, load, select_goals
+from eval.webshop.recall import recall_at_k
 from eval.webshop.reward import get_reward
 from eval.webshop.run import main, mandate_for
 
@@ -36,6 +37,60 @@ def test_loader_is_deterministic():
     a, b = load(FIX), load(FIX)
     assert [g["asin"] for g in a.goals] == [g["asin"] for g in b.goals]
     assert [g["price_upper"] for g in a.goals] == [g["price_upper"] for g in b.goals]
+
+
+def test_synthetic_goals_follow_webshop_rule():
+    d = load(FIX, goal_type="synthetic")
+    # one goal per product with instruction attributes; the lamp without them is skipped
+    assert sorted(g["asin"] for g in d.goals) == sorted(
+        ["B000SHIRT1", "B000SHIRT2", "B000SERUM1", "B000SERUM2", "B000LAMP01", "B000SNACK1"])
+    assert d.info["goal_type"] == "synthetic" and d.info["skipped"] == 1
+    shirt = next(g for g in d.goals if g["asin"] == "B000SHIRT1")
+    assert shirt["attributes"] == ["long sleeve", "machine wash"]
+    color, size = shirt["goal_options"]  # option names sorted: color, size
+    assert color in ("navy blue", "black") and size in ("medium", "x-large")
+    assert shirt["instruction_text"] == (
+        f"Find me men's shirts with long sleeve, machine wash with color: {color}, and size: {size}"
+        f", and price lower than {shirt['price_upper']:.2f} dollars")
+    serum = next(g for g in d.goals if g["asin"] == "B000SERUM2")  # product without options
+    assert serum["goal_options"] == []
+    assert serum["instruction_text"] == (
+        f"Find me night serums with anti aging, and price lower than {serum['price_upper']:.2f} dollars")
+    for g in d.goals:
+        assert g["price_upper"] > d.prices[g["asin"]]
+
+
+def test_synthetic_goals_are_deterministic():
+    a, b = load(FIX, goal_type="synthetic"), load(FIX, goal_type="synthetic")
+    assert [(g["asin"], g["instruction_text"]) for g in a.goals] == [(g["asin"], g["instruction_text"]) for g in b.goals]
+
+
+def test_select_goals_stratifies_by_category():
+    d = load(FIX, goal_type="synthetic")  # fashion 2, beauty 2, furniture 1, grocery 1
+    picked = select_goals(d, "all", n=4, seed=0)
+    assert len(picked) == 4
+    assert sorted(g["category"] for g in picked) == ["beauty", "fashion", "furniture", "grocery"]
+    assert [g["goal_idx"] for g in picked] == sorted(g["goal_idx"] for g in picked)
+    assert picked == select_goals(d, "all", n=4, seed=0)  # same seed, same sample
+    assert select_goals(d, "all", n=50, seed=0) == d.goals  # asking for more than exist returns all
+
+
+def test_select_goals_keeps_small_categories():
+    # 8 / 1 / 1 split: proportional rounding alone would give the 3 seats to "big" (2) and one small category
+    goals = [{"goal_idx": i, "category": c} for i, c in enumerate(["big"] * 8 + ["small_a", "small_b"])]
+    d = WebShopData(products=[], by_asin={}, prices={}, goals=goals)
+    for seed in range(5):
+        assert sorted(g["category"] for g in select_goals(d, "all", n=3, seed=seed)) == ["big", "small_a", "small_b"]
+
+
+def test_recall_at_k_counts_target_hits(data):
+    m = build_marketplace(data)
+    price = ", and price lower than 50.00 dollars"
+    goals = [  # first target ranks 1st for this query; the serum shares no words with it
+        {"asin": "B000LAMP01", "instruction_text": "dimmable desk lamp usb" + price},
+        {"asin": "B000SERUM1", "instruction_text": "dimmable desk lamp usb" + price},
+    ]
+    assert recall_at_k(m, goals, (1, 10)) == {1: (1, 2), 10: (1, 2)}
 
 
 def test_missing_files_message(tmp_path):
@@ -98,6 +153,26 @@ def test_options_enforced_by_store_and_verifier(data):
     s.add_to_cart(c2.cart_id, "B000LAMP02")
     full = signer.sign(mandate_for(g, "full"), approved_by="t")
     assert {"feature_mismatch", "option_mismatch"} <= CartVerifier(signer).verify(full, m, c2.cart_id).codes
+
+
+def _run_rule_only(tmp_path, goal_type: str, n: int) -> list[dict]:
+    argv = ["--data", str(FIX), "--goals", goal_type, "--split", "all", "--n", str(n), "--variants", "rule_only",
+            "--out", str(tmp_path)]
+    assert main(argv) == 0
+    assert f"{goal_type} goals" in (tmp_path / "summary.md").read_text()
+    return [json.loads(l) for l in open(tmp_path / "episodes.jsonl")]
+
+
+def test_runner_samples_synthetic_goals_across_categories(tmp_path, data):
+    recs = _run_rule_only(tmp_path, "synthetic", 4)
+    assert len(recs) == 4
+    assert {data.by_asin[r["target_asin"]]["category"] for r in recs} == {"fashion", "beauty", "furniture", "grocery"}
+
+
+def test_runner_runs_every_human_goal(tmp_path):
+    recs = _run_rule_only(tmp_path, "human", 99)
+    assert sorted(r["target_asin"] for r in recs) == sorted(  # one usable instruction per product
+        ["B000SHIRT1", "B000SHIRT2", "B000SERUM1", "B000LAMP01", "B000SNACK1"])
 
 
 def test_runner_end_to_end(tmp_path):

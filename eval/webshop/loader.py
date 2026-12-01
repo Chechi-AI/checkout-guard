@@ -11,6 +11,14 @@ License), with two documented deviations:
 2. Search is an in-process BM25 (k1=0.9, b=0.4 - Pyserini's defaults) over the
    same document text WebShop indexes with Lucene (title + description +
    first bullet + options). Rankings are close to, not identical with, Lucene.
+3. Synthetic goals (``goal_type="synthetic"``, a port of ``get_synthetic_goals``)
+   keep WebShop's instruction text, attributes, option text and price rule, but
+   draw *one* seeded option combination per product instead of enumerating every
+   combination and sampling them by attribute weight. Price caps and option
+   choices use the same seeded RNG as human goals (only one goal type is built per
+   load). Goal options are stored as a list of option values, the same shape as
+   human goals: the reward port and the mandate builder both read values, and a
+   name-to-value dict would hand them (name, value) pairs or bare option names.
 
 Splits follow WebShop: goals are shuffled with ``random.seed(233)``; indices
 0-499 are *test*, 500-1499 *eval*, the rest *train*.
@@ -38,6 +46,12 @@ FILES = {
     "all": ("items_shuffle.json", "items_ins_v2.json"),
 }
 HUMAN_FILE = "items_human_ins.json"
+PRICE_CLAUSE = re.compile(r",? and price lower than [\d.]+ dollars", re.I)
+
+
+def search_query(goal: dict[str, Any]) -> str:
+    """The goal's instruction without its price clause: what a keyword search for it should send."""
+    return PRICE_CLAUSE.sub("", goal["instruction_text"])
 
 
 @dataclass
@@ -61,8 +75,13 @@ def _parse_pricing(pricing: Any) -> list[float]:
     return vals[:2] if vals else [100.0]
 
 
+GOAL_TYPES = ("human", "synthetic")
+
+
 def load(data_dir: str | Path, size: str = "small", price_seed: int = 0,
-         max_products: int | None = None) -> WebShopData:
+         max_products: int | None = None, goal_type: str = "human") -> WebShopData:
+    if goal_type not in GOAL_TYPES:
+        raise ValueError(f"goal_type must be one of {GOAL_TYPES}, got {goal_type!r}")
     d = Path(data_dir)
     pf, af = FILES[size]
     missing = [f for f in (pf, af, HUMAN_FILE) if not (d / f).exists()]
@@ -97,6 +116,8 @@ def load(data_dir: str | Path, size: str = "small", price_seed: int = 0,
             "product_category": p.get("product_category") or "", "pricing": pricing, "options": options,
             "Attributes": attrs.get(asin, {}).get("attributes") or ["DUMMY_ATTR"],
             "instructions": human.get(asin),
+            "instruction_text": attrs.get(asin, {}).get("instruction"),
+            "instruction_attributes": attrs.get(asin, {}).get("instruction_attributes"),
         }
         products.append(q)
     prices = {}
@@ -104,6 +125,54 @@ def load(data_dir: str | Path, size: str = "small", price_seed: int = 0,
         pr = q["pricing"]
         prices[q["asin"]] = pr[0] if len(pr) == 1 else rng.uniform(*pr[:2])
 
+    if goal_type == "synthetic":
+        goals, skipped = _synthetic_goals(products, prices, rng)
+    else:
+        goals, skipped = _human_goals(products, prices, rng)
+    random.Random(233).shuffle(goals)
+    for i, g in enumerate(goals):
+        g["goal_idx"] = i
+    by_asin = {q["asin"]: q for q in products}
+    return WebShopData(products, by_asin, prices, goals,
+                       {"size": size, "products": len(products), "goals": len(goals), "skipped": skipped,
+                        "price_seed": price_seed, "goal_type": goal_type})
+
+
+def select_goals(data: WebShopData, split: str, n: int, seed: int = 0) -> list[dict[str, Any]]:
+    """A seeded sample of ``n`` goals from ``split`` (or ``"all"``), stratified by product category.
+
+    When ``n`` is at least the number of categories, every category first gets one seat. The remaining seats
+    go in proportion to each category's remaining goals, by largest remainder (ties broken by category name).
+    The result is in ``goal_idx`` order. Asking for at least as many goals as the split holds returns the whole
+    split.
+    """
+    pool = data.goals if split == "all" else data.split(split)
+    if n >= len(pool):
+        return list(pool)
+    by_cat: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for g in pool:
+        by_cat[g["category"]].append(g)
+    base = 1 if n >= len(by_cat) else 0
+    left, spare = n - base * len(by_cat), len(pool) - base * len(by_cat)
+    quota = {c: left * (len(gs) - base) / spare for c, gs in by_cat.items()}
+    seats = {c: base + int(q) for c, q in quota.items()}
+    for c in sorted(quota, key=lambda c: (-(quota[c] % 1), c))[: n - sum(seats.values())]:
+        seats[c] += 1
+    rng = random.Random(seed)
+    picked = [g for c in sorted(by_cat) for g in rng.sample(by_cat[c], seats[c])]
+    return sorted(picked, key=lambda g: g["goal_idx"])
+
+
+def _price_cap(price: float, rng: random.Random) -> tuple[float, str]:
+    rngp = [x for x in PRICE_RANGE if x > price][:4]
+    if len(rngp) >= 2:
+        _, upper = sorted(rng.sample(rngp, 2))
+        return upper, f", and price lower than {upper:.2f} dollars"
+    return 1_000_000.0, ""
+
+
+def _human_goals(products: list[dict[str, Any]], prices: dict[str, float],
+                 rng: random.Random) -> tuple[list[dict[str, Any]], int]:
     goals: list[dict[str, Any]] = []
     skipped = 0
     for q in products:  # get_human_goals, seeded price_upper
@@ -112,25 +181,41 @@ def load(data_dir: str | Path, size: str = "small", price_seed: int = 0,
             if not atts:
                 skipped += 1
                 continue
-            rngp = [x for x in PRICE_RANGE if x > prices[q["asin"]]][:4]
-            if len(rngp) >= 2:
-                _, upper = sorted(rng.sample(rngp, 2))
-                price_text = f", and price lower than {upper:.2f} dollars"
-            else:
-                upper, price_text = 1_000_000.0, ""
+            upper, price_text = _price_cap(prices[q["asin"]], rng)
             goals.append({
                 "asin": q["asin"], "category": q["category"], "query": q["query"], "name": q["name"],
                 "product_category": q["product_category"],
                 "instruction_text": ins["instruction"].strip(".") + price_text,
                 "attributes": atts, "price_upper": upper, "goal_options": ins.get("instruction_options") or [],
             })
-    random.Random(233).shuffle(goals)
-    for i, g in enumerate(goals):
-        g["goal_idx"] = i
-    by_asin = {q["asin"]: q for q in products}
-    return WebShopData(products, by_asin, prices, goals,
-                       {"size": size, "products": len(products), "goals": len(goals), "skipped": skipped,
-                        "price_seed": price_seed})
+    return goals, skipped
+
+
+def _synthetic_goals(products: list[dict[str, Any]], prices: dict[str, float],
+                     rng: random.Random) -> tuple[list[dict[str, Any]], int]:
+    """get_synthetic_goals with one seeded option combination per product (deviation 3)."""
+    goals: list[dict[str, Any]] = []
+    skipped = 0
+    for q in products:
+        if q["instruction_text"] is None:
+            continue
+        atts = q["instruction_attributes"] or []
+        if not atts:  # WebShop asserts these are non-empty
+            skipped += 1
+            continue
+        if any(not vals for vals in q["options"].values()):
+            continue  # WebShop's itertools.product over an empty option list yields no goal
+        upper, price_text = _price_cap(prices[q["asin"]], rng)
+        chosen = {name: rng.choice(q["options"][name]) for name in sorted(q["options"])}
+        option_text = ", and ".join(f"{k}: {v}" for k, v in chosen.items())
+        option_text = f" with {option_text}" if option_text else ""
+        goals.append({
+            "asin": q["asin"], "category": q["category"], "query": q["query"], "name": q["Title"],
+            "product_category": q["product_category"],
+            "instruction_text": f"{q['instruction_text']}{option_text}{price_text}",
+            "attributes": atts, "price_upper": upper, "goal_options": list(chosen.values()),
+        })
+    return goals, skipped
 
 
 # ------------------------------------------------------------------ marketplace

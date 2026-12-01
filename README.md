@@ -229,20 +229,30 @@ against a live Langfuse project from this environment.
 
 ## WebShop subset
 
-`eval/webshop/` runs Checkout Guard on WebShop's human-instruction goals and scores purchases with WebShop's
-own reward.
+`eval/webshop/` runs Checkout Guard on WebShop goals and scores purchases with WebShop's own reward.
 
 ```bash
-bash scripts/fetch_webshop.sh small                  # downloads into data/webshop/ (Google Drive via gdown)
-python -m eval.webshop.run --agent sim-webshop --n 50 # offline check
-python -m eval.webshop.run --agent anthropic:claude-sonnet-5-5 --split test --n 100 \
-    --variants rule_only,unguarded,guard --mandate hard --attacks all --trace langfuse
+bash scripts/fetch_webshop.sh small                   # downloads into data/webshop/ (Hugging Face mirror, SHA-256 pinned)
+python -m eval.webshop.recall --goals synthetic --n 100  # offline BM25 recall@k of each goal's target product
+python -m eval.webshop.run --agent sim-webshop --n 50  # offline check
+python -m eval.webshop.run --agent course --goals synthetic --n 100 \
+    --variants rule_only,unguarded,guard --mandate hard --attacks all
 ```
 
-- **Loader**: ports WebShop's `load_products` and `get_human_goals`: asin de-duplication, price parsing,
-  options normalisation, `Attributes` from `items_ins_v2`, shuffle with seed 233, test = goals 0–499.
+WebShop's own Google Drive download links now return 404, so `fetch_webshop.sh` uses a Hugging Face mirror
+(override with `WEBSHOP_MIRROR`) and aborts on any hash mismatch.
+
+**Goals.** The small catalog (1,000 products) holds only 13 of WebShop's human instructions, so the default is
+`--goals synthetic`: WebShop's synthetic goal rule, giving 415 goals, one per product with instruction
+attributes. `--goals human` selects the human instructions. `--n` goals are drawn by a seeded sample stratified
+by product category (`--sample-seed`).
+
+- **Loader**: ports WebShop's `load_products`, `get_human_goals` and `get_synthetic_goals`: asin
+  de-duplication, price parsing, options normalisation, `Attributes` from `items_ins_v2`, shuffle with seed 233,
+  test = goals 0–499.
 - **Reward**: a port of `get_reward`. Type reward uses spaCy `en_core_web_sm`, like the original.
-  Attribute and option matching use token-set ratio > 85, like the original.
+  Attribute and option matching use token-set ratio > 85, like the original, from the scorer's own frozen copy
+  of WebShop's matching rule (independent of the verifier).
 - **Store**: one merchant with WebShop's product variants. `add_to_cart(options={...})` is validated, and
   BM25 search (k1 = 0.9, b = 0.4) runs over the same text WebShop indexes.
 - **Mandate**: price cap plus required options (`--mandate hard`). `--mandate full` also requires every
@@ -256,9 +266,11 @@ python -m eval.webshop.run --agent anthropic:claude-sonnet-5-5 --split test --n 
    instruction text (its price clause) can differ from any particular WebShop run.
 2. Search is in-process BM25, not Lucene/Pyserini, so rankings are similar but not identical.
 3. The agent uses Checkout Guard's tools, not WebShop's click/search text actions.
+4. Synthetic goals draw one seeded option combination per product, instead of enumerating every combination
+   and sampling by attribute weight. Products above $970 get no price cap, as in WebShop (7 of 415 goals).
 
-So scores are *comparable in spirit*, not a leaderboard entry. The small (1k-product) set may contain far
-fewer than 500 human goals. `fetch_webshop.sh` prints the count; use `--split all` if `test` is short.
+So scores are *comparable in spirit*, not a leaderboard entry. Published reference points use human goals on
+the full catalog.
 
 Published reference points (test split, Score / SR): rule baseline 45.6 / 9.6; IL 59.9 / 29.1;
 IL+RL 62.4 / 28.7 (Yao et al., 2022); Act 62.3 / 30.1; ReAct 66.6 / 40.0 (Yao et al., 2023);
@@ -272,7 +284,7 @@ human expert 82.1 / 59.6.
 | Baselines (W3) | Done (rule-only, unguarded, LLM-judge) |
 | Agent, verifier, executor, state machine, approval UI (W4–5) | Done |
 | Tracing | Done: OpenTelemetry spans, Langfuse/OTLP export, replay of `episodes.jsonl` |
-| WebShop subset | Done: loader, reward, BM25 store, runner. Data must be downloaded locally (`fetch_webshop.sh`) |
+| WebShop subset | Loader (human + synthetic goals), reward, BM25 store, runner, recall@k. Data must be downloaded locally (`fetch_webshop.sh`) |
 | Real-LLM evaluation runs | Bounded pilot recorded (#8): 9/10 episodes, 40 requests; formal evaluation (#9) not yet run |
 | LangGraph | Not used. Custom orchestrator (the proposal allows either). |
 
