@@ -12,7 +12,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from checkout_guard.core.matching import THRESHOLD, normalize_color, token_set
+from .fuzzy import THRESHOLD, normalize_color, token_set
 
 _STOP = set("a an the and or of for with in on to by from at is are this that these those it its as be "
             "your you our we new set pack pcs piece pieces size color".split())

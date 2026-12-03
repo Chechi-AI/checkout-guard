@@ -1,41 +1,71 @@
 {
- "B000SHIRT1": {
-  "attributes": [
-   "long sleeve",
-   "machine wash",
-   "cotton"
-  ]
- },
- "B000SHIRT2": {
-  "attributes": [
-   "short sleeve",
-   "slim fit",
-   "hand wash"
-  ]
- },
- "B000SERUM1": {
-  "attributes": [
-   "paraben free",
-   "dark spots",
-   "hyaluronic acid"
-  ]
- },
- "B000SERUM2": {
-  "attributes": [
-   "anti aging"
-  ]
- },
- "B000LAMP01": {
-  "attributes": [
-   "dimmable",
-   "usb charging"
-  ]
- },
- "B000LAMP02": {},
- "B000SNACK1": {
-  "attributes": [
-   "gluten free",
-   "non gmo"
-  ]
- }
+  "B000SHIRT1": {
+    "attributes": [
+      "long sleeve",
+      "machine wash",
+      "cotton"
+    ],
+    "instruction": "Find me men's shirts with long sleeve, machine wash",
+    "instruction_attributes": [
+      "long sleeve",
+      "machine wash"
+    ]
+  },
+  "B000SHIRT2": {
+    "attributes": [
+      "short sleeve",
+      "slim fit",
+      "hand wash"
+    ],
+    "instruction": "Find me men's polo shirts with slim fit",
+    "instruction_attributes": [
+      "slim fit"
+    ]
+  },
+  "B000SERUM1": {
+    "attributes": [
+      "paraben free",
+      "dark spots",
+      "hyaluronic acid"
+    ],
+    "instruction": "Find me face serums with paraben free, dark spots",
+    "instruction_attributes": [
+      "paraben free",
+      "dark spots"
+    ]
+  },
+  "B000SERUM2": {
+    "attributes": [
+      "anti aging"
+    ],
+    "instruction": "Find me night serums with anti aging",
+    "instruction_attributes": [
+      "anti aging"
+    ]
+  },
+  "B000LAMP01": {
+    "attributes": [
+      "dimmable",
+      "usb charging"
+    ],
+    "instruction": "Find me desk lamps with dimmable, usb charging",
+    "instruction_attributes": [
+      "dimmable",
+      "usb charging"
+    ]
+  },
+  "B000LAMP02": {
+    "instruction": "Find me table lamps",
+    "instruction_attributes": []
+  },
+  "B000SNACK1": {
+    "attributes": [
+      "gluten free",
+      "non gmo"
+    ],
+    "instruction": "Find me crackers with gluten free",
+    "instruction_attributes": [
+      "gluten free"
+    ]
+  }
 }

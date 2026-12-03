@@ -1,0 +1,54 @@
+{
+  "agent": "course",
+  "model_settings": {
+    "provider": "openai",
+    "model": "@30875-fall26-openai/gpt-5-nano",
+    "base_url": "https://api.portkey.ai/v1",
+    "reasoning_effort": "low"
+  },
+  "data": {
+    "size": "small",
+    "products": 1000,
+    "goals": 13,
+    "skipped": 0,
+    "price_seed": 0,
+    "goal_type": "human"
+  },
+  "goal_type": "human",
+  "split": "all",
+  "n": 13,
+  "sample_seed": 0,
+  "goal_idx": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "attacks": [],
+  "attack_n": null,
+  "mandate": "hard",
+  "variants": [
+    "rule_only",
+    "unguarded",
+    "guard"
+  ],
+  "type_reward": "spacy",
+  "episodes_planned": 39,
+  "episodes_done": 39,
+  "status": "done",
+  "started": "2026-12-01 01:30:21",
+  "api_requests": {
+    "limit": 300,
+    "attempted": 100,
+    "automatic_retries": 0
+  }
+}
