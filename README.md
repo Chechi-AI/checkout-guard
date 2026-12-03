@@ -42,7 +42,7 @@ always re-verifies before paying.
 | `checkout_guard/storefront/` | 2 synthetic storefronts (one allowlisted, one not), 100 products (34 phone chargers, 33 headphones, 33 backpacks), JSON API and HTML product pages, attack and fault hooks. Attack-created decoys and lookalike stores exist only in per-episode clones. |
 | `checkout_guard/server.py`, `static/` | The app: Shop mode (storefront + assistant) and Monitor mode (runs, episodes, dataset, new run). |
 | `eval/` | Task generator with labels, adversarial suite, fault suite, 4 variants, ground-truth oracle, metrics. |
-| `scripts/demo.py` | Terminal demo for the live presentation. |
+| `scripts/demo.py` | Terminal demo for the live presentation: clean run, blocked attack, and a post-payment overcharge caught by reconciliation. |
 | `checkout_guard/tracing.py`, `scripts/export_traces.py` | OpenTelemetry spans, Langfuse/OTLP export, replay of finished runs. |
 | `checkout_guard/core/matching.py` | Deterministic fuzzy matching for features/options (WebShop's rule). |
 | `eval/webshop/` | WebShop loader, reward port, BM25 store, runner. `scripts/fetch_webshop.sh` downloads the data. |
@@ -116,6 +116,14 @@ without changing original observations or making model calls.
 
 `export STRIPE_SECRET_KEY=sk_test_...` makes the server use real Stripe PaymentIntents with
 `pm_card_visa` and an `Idempotency-Key`. Live keys raise an error. The eval always uses `MockGateway`.
+
+### Post-payment reconciliation
+
+After every confirmed charge, the executor compares what the processor actually charged with the verified quote
+(`Reconciliation` in `core/payments.py`). It cannot undo money that already moved, so a mismatch is never reported as a
+plain success: the session ends `PAID` with reason `paid, needs review: MISMATCH ...; flagged for refund`, the payment is
+recorded at the amount really charged (so spend limits count it), and the trace marks an error. `MockGateway(overcharge_cents=...)`
+injects the fault; `tests/test_reconciliation.py` covers match, over- and undercharge, the lost-response lookup path, and the session.
 
 ## The app: Shop and Monitor
 

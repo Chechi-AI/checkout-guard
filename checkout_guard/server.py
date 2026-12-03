@@ -445,6 +445,8 @@ def decide(sid: str, body: Decision):
         res.execution = ex
         sm.to(S.PAID, {"payment_id": ex.payment_id, "authorization": "exact_quote", "approval_id": approval.approval_id})
         res.final_state, res.reason = S.PAID, "Paid after you approved this exact cart."
+        if ex.needs_review:
+            res.reason += f" Charge check: {ex.reconciliation.summary()}"
     else:
         raise HTTPException(400, "unknown action")
     res.history = STORE.history(sid)

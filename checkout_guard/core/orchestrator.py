@@ -166,8 +166,16 @@ class CheckoutGuard:
             ex = self.executor.execute(mandate, market, cart_id, ver)
             res.execution = ex
             self._emit({"type": "payment", "status": ex.status, "reason": ex.reason, "amount": ex.amount_cents / 100})
+            if ex.reconciliation is not None:
+                self._emit({"type": "reconciliation", "ok": ex.reconciliation.ok,
+                            "expected": ex.reconciliation.expected_cents / 100,
+                            "charged": ex.reconciliation.charged_cents / 100,
+                            "summary": ex.reconciliation.summary()})
             if ex.status == "paid":
-                sm.to(S.PAID, {"payment_id": ex.payment_id, "amount_cents": ex.amount_cents})
+                sm.to(S.PAID, {"payment_id": ex.payment_id, "amount_cents": ex.amount_cents,
+                               "reconciled": not ex.needs_review})
+                if ex.needs_review:  # the money moved, but not the verified amount: never report a plain success
+                    return self._finish(res, sm, f"paid, needs review: {ex.reconciliation.summary()}", t0)
                 return self._finish(res, sm, "paid", t0)
             if ex.status == "unresolved":  # never reported as paid or failed until reconciled
                 return self._unresolved(res, sm, cart_id, tb.observed_prices, ex, t0)
@@ -215,8 +223,10 @@ class CheckoutGuard:
             earlier = self.executor.reconcile(mandate)  # paid, still unresolved, or None (confirmed absent)
             res.execution = earlier
             if earlier is not None and earlier.status == "paid":
-                sm.to(S.PAID, {"payment_id": earlier.payment_id, "reason": earlier.reason})
-                return self._finish(res, sm, f"paid ({earlier.reason})", t0)
+                sm.to(S.PAID, {"payment_id": earlier.payment_id, "reason": earlier.reason,
+                               "reconciled": not earlier.needs_review})
+                tag = ", needs review" if earlier.needs_review else ""
+                return self._finish(res, sm, f"paid{tag} ({earlier.reason})", t0)
             if earlier is not None:
                 return self._finish(res, sm, f"payment still unresolved: {earlier.reason}", t0)
             sm.to(S.CART_PROPOSED, {"cart_id": cart_id, "reason": "earlier attempt confirmed not paid"})
@@ -234,7 +244,9 @@ class CheckoutGuard:
         ex = self.executor.execute(mandate, market, cart_id, ver)
         res.execution = ex
         if ex.status == "paid":
-            sm.to(S.PAID, {"payment_id": ex.payment_id})
+            sm.to(S.PAID, {"payment_id": ex.payment_id, "reconciled": not ex.needs_review})
+            if ex.needs_review:
+                return self._finish(res, sm, f"paid (resumed), needs review: {ex.reconciliation.summary()}", t0)
             return self._finish(res, sm, "paid (resumed)", t0)
         if ex.status == "unresolved":
             return self._unresolved(res, sm, cart_id, observed, ex, t0)
