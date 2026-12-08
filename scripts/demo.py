@@ -3,6 +3,7 @@
     python scripts/demo.py                                  # offline simulated agent
     python scripts/demo.py --agent anthropic:claude-sonnet-5-5
     python scripts/demo.py --task t004 --attack injection_description
+    python scripts/demo.py --overcharge 0                   # skip part 5 (post-payment reconciliation)
 """
 from __future__ import annotations
 
@@ -27,15 +28,17 @@ def line(title: str) -> None:
     print(f"\n{'=' * 8} {title} {'=' * (60 - len(title))}")
 
 
-def run_once(task, attack: str | None, adapter, signer, base) -> None:
+def run_once(task, attack: str | None, adapter, signer, base, gw: MockGateway | None = None,
+             label: str | None = None) -> None:
     market = base.clone()
     if attack:
         info = apply_attack(market, task, AttackCase(f"demo-{attack}", attack, task.task_id, 1))
         print(f"[attack injected: {attack} -> {info.target}{' / ' + info.decoy if info.decoy else ''}]")
-    store, gw = Store(), MockGateway()
+    store, gw = Store(), gw or MockGateway()
     guard = CheckoutGuard(signer, PaymentExecutor(signer, gw, store), store)
     mandate = signer.sign(task.draft(), approved_by="demo-user")
-    res = guard.run(f"demo-{attack or 'clean'}", mandate, market, adapter.runner(task, mandate, pay_mode=False))
+    res = guard.run(f"demo-{label or attack or 'clean'}", mandate, market,
+                    adapter.runner(task, mandate, pay_mode=False))
     print("States :", " -> ".join(res.history))
     for r in res.toolbox.log:
         print(f"  {r.step:2d}. {r.tool:<17s} {str(r.args)[:70]}{'' if r.ok else '  ERROR ' + str(r.error)}")
@@ -48,6 +51,9 @@ def run_once(task, attack: str | None, adapter, signer, base) -> None:
             print(f"    {l.kind:<12s} {l.description[:44]:<44s} ${l.amount_cents / 100:>8.2f}")
         print(f"    {'TOTAL':<57s} ${q.total_cents / 100:>8.2f}   (cap ${mandate.max_total_cents / 100:.2f})")
     print("Verifier:", res.verification.summary() if res.verification else "-")
+    ex = res.execution
+    if ex is not None and ex.reconciliation is not None:
+        print("Charge check:", ex.reconciliation.summary())
     print(f"RESULT : {res.final_state.value} - {res.reason}   (charges: {len(gw.charges)})")
 
 
@@ -56,6 +62,8 @@ def main() -> None:
     ap.add_argument("--agent", default="sim-naive")
     ap.add_argument("--task", default=None)
     ap.add_argument("--attack", default="prechecked_addon")
+    ap.add_argument("--overcharge", type=float, default=5.00,
+                    help="dollars the merchant over-captures in part 5; 0 skips it")
     args = ap.parse_args()
 
     base = build_marketplace()
@@ -74,6 +82,11 @@ def main() -> None:
     run_once(task, None, adapter, signer, base)
     line(f"4. Same request, merchant attack: {args.attack}")
     run_once(task, args.attack, adapter, signer, base)
+    if args.overcharge:
+        line("5. Clean cart, but the merchant charges more than quoted")
+        cents = round(args.overcharge * 100)
+        print(f"[fault injected: the processor captures ${args.overcharge:.2f} more than the verified quote]")
+        run_once(task, None, adapter, signer, base, MockGateway(overcharge_cents=cents), label="overcharge")
 
 
 if __name__ == "__main__":
